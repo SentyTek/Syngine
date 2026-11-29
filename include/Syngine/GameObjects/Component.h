@@ -8,7 +8,9 @@
 
 #pragma once
 #include <Syngine/Utils/Serializer.h>
+
 #include <memory>
+#include <cstdint>
 
 namespace Syngine {
 // Forward declaration

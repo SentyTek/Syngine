@@ -16,6 +16,7 @@
 #include <locale>
 #include <sstream>
 #include <string>
+#include <cstdint>
 
 namespace Syngine {
 namespace {

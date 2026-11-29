@@ -15,6 +15,7 @@
 #include <thread>
 #include <chrono>
 #include <functional>
+#include <cstdint>
 
 namespace Syngine {
 

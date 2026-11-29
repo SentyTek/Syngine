@@ -18,6 +18,7 @@
 #include <string>
 #include <variant>
 #include <stdexcept>
+#include <cstdint>
 
 namespace Syngine {
 namespace Internal {

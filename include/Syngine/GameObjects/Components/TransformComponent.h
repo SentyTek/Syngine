@@ -7,12 +7,15 @@
 // ╰──────────────────────────────────────╯
 
 #pragma once
-#include "Syngine/GameObjects/Component.h"
-#include "Syngine/GameObjects/GameObject.h"
-#include "Syngine/Math/Quaternion.hpp"
-#include "Syngine/Math/Vector3.hpp"
-#include "Syngine/Utils/Serializer.h"
-#include "Syngine/Math/Math.hpp"
+#include <Syngine/GameObjects/Component.h>
+#include <Syngine/GameObjects/GameObject.h>
+#include <Syngine/Math/Quaternion.hpp>
+#include <Syngine/Math/Vector3.hpp>
+#include <Syngine/Utils/Serializer.h>
+#include <Syngine/Math/Math.hpp>
+
+#include <vector>
+#include <cstdint>
 
 namespace Syngine {
 using namespace Syngine::Math;

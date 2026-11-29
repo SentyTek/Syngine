@@ -13,6 +13,8 @@
 #include "Syngine/Scene/GameObjectRegistry.h"
 #include <Syngine/Syngine.h>
 
+#include <cstdint>
+
 using namespace Syngine;
 using namespace Syngine::Math;
 using namespace Catch::Matchers;

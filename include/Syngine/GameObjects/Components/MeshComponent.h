@@ -7,8 +7,8 @@
 // ╰──────────────────────────────────────╯
 
 #pragma once
-#include "Syngine/Core/JobSystem.h"
-#include "Syngine/GameObjects/Components/TransformComponent.h"
+#include <Syngine/Core/JobSystem.h>
+#include <Syngine/GameObjects/Components/TransformComponent.h>
 #include <Syngine/GameObjects/Component.h>
 #include <Syngine/GameObjects/GameObject.h>
 #include <Syngine/Graphics/Resources/ModelLoader.h>
@@ -16,6 +16,7 @@
 #include <Syngine/Math/Math.hpp>
 
 #include <string>
+#include <cstdint>
 
 namespace Syngine {
 

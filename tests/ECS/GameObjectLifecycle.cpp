@@ -15,6 +15,8 @@
 
 #include <Syngine/Syngine.h>
 
+#include <cstdint>
+
 using namespace Syngine;
 using namespace Syngine::Math;
 using namespace Catch::Matchers;

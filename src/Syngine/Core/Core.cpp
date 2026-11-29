@@ -50,6 +50,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <cstdint>
 
 using namespace Syngine;
 

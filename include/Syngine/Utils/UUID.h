@@ -11,6 +11,7 @@
 #include <format>
 #include <string>
 #include <array>
+#include <cstdint>
 
 namespace Syngine {
 

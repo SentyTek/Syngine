@@ -24,10 +24,6 @@
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_properties.h>
 
-#include "Syngine/GameObjects/Components/CameraComponent.h"
-#include "Syngine/Graphics/Resources/MaterialManager.h"
-#include "Syngine/Graphics/Resources/UniformRegistry.h"
-
 #include <cstdint>
 #include <string_view>
 #include <unordered_map>

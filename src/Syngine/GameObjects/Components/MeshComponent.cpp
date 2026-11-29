@@ -6,26 +6,26 @@
 // │ Licensed under the MIT License       │
 // ╰──────────────────────────────────────╯
 
-#include "Syngine/Core/Core.h"
-#include "Syngine/Core/Logger.h"
-#include "Syngine/GameObjects/ComponentRegistry.h"
-#include "Syngine/GameObjects/Components/TransformComponent.h"
-#include "Syngine/Math/Vector3.hpp"
-#include "Syngine/Graphics/Resources/ModelLoader.h"
-#include "Syngine/Math/Vector4.hpp"
-#include "Syngine/GameObjects/Components/MeshComponent.h"
-#include "Syngine/GameObjects/GameObject.h"
-#include "Syngine/Utils/Serializer.h"
+#include <Syngine/Core/Core.h>
+#include <Syngine/Core/Logger.h>
+#include <Syngine/GameObjects/ComponentRegistry.h>
+#include <Syngine/GameObjects/Components/TransformComponent.h>
+#include <Syngine/Math/Vector3.hpp>
+#include <Syngine/Graphics/Resources/ModelLoader.h>
+#include <Syngine/Math/Vector4.hpp>
+#include <Syngine/GameObjects/Components/MeshComponent.h>
+#include <Syngine/GameObjects/GameObject.h>
+#include <Syngine/Utils/Serializer.h>
 
 #include "bgfx/bgfx.h"
 #include <SDL3/SDL.h>
-
-#include <memory>
 #include <sol/sol.hpp>
 #include "miniscl.hpp"
 
+#include <memory>
 #include <cfloat>
 #include <string>
+#include <cstdint>
 
 namespace Syngine {
 
