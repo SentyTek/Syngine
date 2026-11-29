@@ -30,6 +30,7 @@
 #include <ctime>
 #include <cstdarg>
 #include <cstring>
+#include <format>
 #include <string_view>
 #include <vector>
 #include <cstdlib>
@@ -174,9 +175,7 @@ LONG WINAPI Logger::_WindowsExceptionHandler(EXCEPTION_POINTERS* ep) {
     const DWORD code = ep->ExceptionRecord->ExceptionCode;
     std::string addrStr;
     uintptr_t   addr = (uintptr_t)ep->ExceptionRecord->ExceptionAddress;
-    char        buf[32];
-    sprintf_s(buf, sizeof(buf), "0x%016llX", (unsigned long long)addr);
-    addrStr = buf;
+    addrStr          = std::format("0x{:016X}", (unsigned long long)addr);
     Logger::Log("=== CRASH DETECTED ===", LogLevel::ERR, false);
     Logger::Log(
         "Exception Code: " + std::to_string(code), LogLevel::ERR, false);
@@ -265,9 +264,9 @@ void Logger::PrintStackTrace() {
                        NULL)) {
         if (frameNum >= MAX_FRAMES) break; // Prevent infinite loops
 
-        DWORD64 address = stackFrame.AddrPC.Offset;
-        char    addrStr[32];
-        sprintf_s(addrStr, "0x%016llX", address);
+        DWORD64     address = stackFrame.AddrPC.Offset;
+        std::string addrStr =
+            std::format("0x{:016X}", (unsigned long long)address);
         std::string frameInfo =
             "Frame " + std::to_string(frameNum) + ": " + addrStr;
 

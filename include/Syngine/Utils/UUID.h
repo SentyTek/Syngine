@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <format>
 #include <string>
 #include <array>
 
@@ -41,16 +42,12 @@ struct UUID {
     /// "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx".
     /// @since v0.0.3
     std::string ToString() const {
-        char buffer[37];
-        snprintf(buffer,
-                 sizeof(buffer),
-                 "%08x-%04x-%04x-%04x-%012llx",
-                 (unsigned)(high >> 32),
-                 (unsigned)(high >> 16) & 0xFFFF,
-                 (unsigned)high & 0xFFFF,
-                 (unsigned)(low >> 48),
-                 (unsigned long long)(low & 0xFFFFFFFFFFFFULL));
-        return std::string(buffer);
+        return std::format("{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+                           (unsigned)(high >> 32),
+                           (unsigned)(high >> 16) & 0xFFFF,
+                           (unsigned)high & 0xFFFF,
+                           (unsigned)(low >> 48),
+                           (unsigned long long)(low & 0xFFFFFFFFFFFFULL));
     }
 
     bool operator==(const UUID& other) const = default;
