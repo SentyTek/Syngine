@@ -84,6 +84,23 @@ Serializer::DataNode CameraComponent::Serialize() const {
     return node;
 }
 
+bool CameraComponent::Deserialize(const Serializer::DataNode& data) {
+    if (data.Has("eye")) {
+        SetPosition(Math::Vector3{ data["eye"].As<std::vector<float>>() });
+    }
+    if (data.Has("fov")) SetFOV(data["fov"].As<float>());
+    if (data.Has("farPlane")) SetFarPlane(data["farPlane"].As<float>());
+    if (data.Has("nearPlane")) SetNearPlane(data["nearPlane"].As<float>());
+    if (data.Has("yaw") && data.Has("pitch")) {
+        SetAngles(data["yaw"].As<float>(), data["pitch"].As<float>());
+    }
+    if (data.Has("isMainCamera"))
+        isMainCamera = data["isMainCamera"].As<bool>();
+    if (data.Has("syncToTransform"))
+        syncToTransform = data["syncToTransform"].As<bool>();
+    return true;
+}
+
 void CameraComponent::Update(int width, int height) {
     // update view and projection matrices
     if (this->syncToTransform && this->m_owner) {
@@ -299,29 +316,7 @@ static Syngine::ComponentRegistrar s_cameraRegistrar(
     [](Syngine::GameObject* owner, const Serializer::DataNode& data)
         -> std::unique_ptr<Syngine::IComponent> {
         auto comp = std::make_unique<CameraComponent>(owner);
-        if (data.Has("eye")) {
-            const std::vector<float>& eyeArr =
-                data["eye"].As<std::vector<float>>();
-            comp->SetPosition(Math::Vector3{ eyeArr });
-        }
-        if (data.Has("fov")) {
-            comp->SetFOV(data["fov"].As<float>());
-        }
-        if (data.Has("farPlane")) {
-            comp->SetFarPlane(data["farPlane"].As<float>());
-        }
-        if (data.Has("nearPlane")) {
-            comp->SetNearPlane(data["nearPlane"].As<float>());
-        }
-        if (data.Has("yaw") && data.Has("pitch")) {
-            comp->SetAngles(data["yaw"].As<float>(), data["pitch"].As<float>());
-        }
-        if (data.Has("isMainCamera")) {
-            comp->isMainCamera = data["isMainCamera"].As<bool>();
-        }
-        if (data.Has("syncToTransform")) {
-            comp->syncToTransform = data["syncToTransform"].As<bool>();
-        }
+        comp->Deserialize(data);
         return comp;
     });
 

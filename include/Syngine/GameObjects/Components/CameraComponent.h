@@ -74,6 +74,7 @@ class CameraComponent : public Syngine::IComponent {
     /// @return A pointer to the serialized data node representing the
     /// CameraComponent's state
     Serializer::DataNode Serialize() const override;
+    bool                 Deserialize(const Serializer::DataNode& data) override;
 
     /// @brief Initialize the camera component
     /// @note This should only be called when the component is added to a

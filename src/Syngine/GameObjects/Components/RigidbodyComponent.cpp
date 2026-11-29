@@ -35,6 +35,39 @@
 #include <vector>
 
 namespace Syngine {
+namespace {
+RigidbodyParameters ReadParameters(const Serializer::DataNode& data) {
+    RigidbodyParameters params;
+    params.mass        = data["mass"].As(1.0f);
+    params.friction    = data["friction"].As(0.5f);
+    params.restitution = data["restitution"].As(0.0f);
+    params.shape       = static_cast<PhysicsShapes>(data["shape"].As(0));
+    if (data.Has("shapeParameters"))
+        params.shapeParameters =
+            data["shapeParameters"].As<std::vector<float>>({});
+    if (data.Has("motionType"))
+        params.motionType =
+            static_cast<JPH::EMotionType>(data["motionType"].As<int>());
+    if (data.Has("layer"))
+        params.layer = static_cast<JPH::ObjectLayer>(data["layer"].As<int>());
+    if (data.Has("compoundParts")) {
+        const auto& parts = data["compoundParts"];
+        if (!parts.IsArray())
+            throw std::runtime_error("Invalid compound shape parts");
+        for (size_t i = 0; i < parts.Size(); ++i) {
+            const auto&       item = parts.At(i);
+            CompoundShapePart part;
+            part.shape = static_cast<PhysicsShapes>(item["shape"].As<int>());
+            part.shapeParameters = item["shapeParameters"].As<Math::Vector3>();
+            part.position        = item["position"].As<Math::Vector3>();
+            part.rotation        = item["rotation"].As<Math::Quaternion>();
+            params.compoundParts.push_back(part);
+        }
+    }
+    return params;
+}
+} // namespace
+
 RigidbodyComponent::RigidbodyComponent(GameObject*                  owner,
                                        Syngine::RigidbodyParameters params)
     : IComponent(owner), m_shape(params.shape), m_mass(params.mass),
@@ -108,6 +141,52 @@ Serializer::DataNode RigidbodyComponent::Serialize() const {
         node["compoundParts"] = parts;
     }
     return node;
+}
+
+bool RigidbodyComponent::Deserialize(const Serializer::DataNode& data) {
+    const auto params = ReadParameters(data);
+    if (Core::IsPhysicsEnabled()) {
+        const auto previous = m_currentParams;
+        Destroy();
+        m_initComplete = false;
+        Init(params);
+        if (m_transform && m_bodyID.IsInvalid()) {
+            Logger::Error("Cannot apply rigidbody history state");
+            Destroy();
+            m_initComplete = false;
+            Init(previous);
+            return false;
+        }
+    } else {
+        m_currentParams   = params;
+        m_pendingParams   = params;
+        m_shape           = params.shape;
+        m_mass            = params.mass;
+        m_friction        = params.friction;
+        m_restitution     = params.restitution;
+        m_shapeParameters = params.shapeParameters;
+    }
+    return true;
+}
+
+void RigidbodyComponent::OnComponentRemoved(GameObject* owner,
+                                            IComponent* component) {
+    if (owner == m_owner && component == m_transform) {
+        Destroy();
+        m_transform     = nullptr;
+        m_initComplete  = false;
+        m_pendingParams = m_currentParams;
+        m_initPending   = Core::IsPhysicsEnabled();
+    }
+}
+
+void RigidbodyComponent::OnComponentAdded(GameObject* owner,
+                                          IComponent* component) {
+    if (owner == m_owner &&
+        component->GetComponentType() == SYN_COMPONENT_TRANSFORM &&
+        Core::IsPhysicsEnabled()) {
+        RetryInitIfPending();
+    }
 }
 
 JPH::BodyID    RigidbodyComponent::_GetBodyID() const { return m_bodyID; }
@@ -415,6 +494,7 @@ void RigidbodyComponent::Update(float deltaTime) {
 void RigidbodyComponent::Destroy() {
     if (m_physicsManager && !m_bodyID.IsInvalid()) {
         BodyInterface& bodyInterface = m_physicsManager->_GetBodyInterface();
+        m_physicsManager->mBodyToGameObjectMap.erase(m_bodyID);
         bodyInterface.RemoveBody(m_bodyID);
         bodyInterface.DestroyBody(m_bodyID);
         m_bodyID = BodyID(); // Reset the body ID to an invalid state
@@ -683,37 +763,8 @@ static Syngine::ComponentRegistrar s_rigidbodyRegistrar(
     // Instantiate
     [](GameObject* owner, const Serializer::DataNode& data)
         -> std::unique_ptr<Syngine::IComponent> {
-        RigidbodyParameters params;
-        params.mass        = data["mass"].As(1.0f);
-        params.friction    = data["friction"].As(0.5f);
-        params.restitution = data["restitution"].As(0.0f);
-        params.shape       = static_cast<PhysicsShapes>(data["shape"].As(0));
-        if (data.Has("shapeParameters"))
-            params.shapeParameters =
-                data["shapeParameters"].As<std::vector<float>>({});
-        if (data.Has("motionType"))
-            params.motionType =
-                static_cast<JPH::EMotionType>(data["motionType"].As<int>());
-        if (data.Has("layer"))
-            params.layer =
-                static_cast<JPH::ObjectLayer>(data["layer"].As<int>());
-        if (data.Has("compoundParts")) {
-            const auto& parts = data["compoundParts"];
-            if (!parts.IsArray())
-                throw std::runtime_error("Invalid compound shape parts");
-            for (size_t i = 0; i < parts.Size(); ++i) {
-                const auto&       item = parts.At(i);
-                CompoundShapePart part;
-                part.shape =
-                    static_cast<PhysicsShapes>(item["shape"].As<int>());
-                part.shapeParameters =
-                    item["shapeParameters"].As<Math::Vector3>();
-                part.position = item["position"].As<Math::Vector3>();
-                part.rotation = item["rotation"].As<Math::Quaternion>();
-                params.compoundParts.push_back(part);
-            }
-        }
-        return std::make_unique<RigidbodyComponent>(owner, params);
+        return std::make_unique<RigidbodyComponent>(owner,
+                                                    ReadParameters(data));
     },
 
     // Lua bindings

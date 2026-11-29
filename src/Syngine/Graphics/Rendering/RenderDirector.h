@@ -70,6 +70,10 @@ class RenderDirector {
         m_changeVsyncThisFrame = true;
     }
 
+#ifdef SYN_IS_EDITOR
+    static UI::Debug::ImGui_ImplBgfx m_uiDebug;
+#endif
+
   private:
     static constexpr uint16_t SHADOW_MAP_SIZE = 2048;
     static constexpr uint8_t  NUM_CASCADES    = 4;
@@ -256,10 +260,6 @@ class RenderDirector {
     static void _GetRenderResources();
     static bool
         m_collectedresources; //* Whether render resources have been collected
-
-#ifdef SYN_IS_EDITOR
-    static UI::Debug::ImGui_ImplBgfx m_uiDebug;
-#endif
 };
 
 } // namespace Syngine

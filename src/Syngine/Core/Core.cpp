@@ -414,11 +414,11 @@ bool Core::HandleEvents() {
         if (!mouseCaptureOverride && !isKeyUp && !isMouseUp) {
             if (isMouseEvent && RenderDirector::m_uiDebug.WantCaptureMouse() &&
                 !viewportHovered) {
-                continue;
+                // continue;
             }
             if (isKeyEvent && RenderDirector::m_uiDebug.WantCaptureKeyboard() &&
                 !viewportActive) {
-                continue;
+                // continue;
             }
         }
 #endif

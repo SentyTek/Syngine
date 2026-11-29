@@ -187,6 +187,16 @@ class GameObject {
     /// @since v0.0.1
     IComponent* GetComponent(Syngine::ComponentTypeID type) const;
 
+    /// @brief Restore a component from serialized data using its registered
+    /// factory.
+    /// @param type Component type to restore.
+    /// @param data Serialized component state.
+    /// @return The restored component, or nullptr if restoration failed.
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    IComponent* RestoreComponent(Syngine::ComponentTypeID    type,
+                                 const Serializer::DataNode& data);
+
     /// @brief Get a component of the specified type
     /// @tparam T Type of the component to get
     /// @return Pointer to the component if it exists, nullptr otherwise

@@ -74,6 +74,7 @@ class DirectionalLightComponent : public IComponent {
     /// @return A data node representing the component's state
     /// @since v0.0.2
     virtual Serializer::DataNode Serialize() const override;
+    bool Deserialize(const Serializer::DataNode& data) override;
 
     /// @brief Construct a new Directional Light Component object
     /// @param owner Pointer to the owner GameObject

@@ -64,6 +64,27 @@ class IComponent {
     /// component's state
     virtual Serializer::DataNode Serialize() const = 0;
 
+    /// @brief Apply serialized authored state without replacing this component.
+    /// @param data Serialized component state.
+    /// @return True if the state was applied.
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    virtual bool Deserialize(const Serializer::DataNode& data) { return false; }
+
+    /// @brief Notify this component that an owner's component, or a camera
+    /// on another object, is being removed.
+    /// @param owner Owner of the removed component.
+    /// @param component Component that is about to be destroyed.
+    /// @internal
+    virtual void OnComponentRemoved(GameObject* owner, IComponent* component) {}
+
+    /// @brief Notify this component that an owner's component, or a camera
+    /// on another object, was added.
+    /// @param owner Owner of the added component.
+    /// @param component Newly attached component.
+    /// @internal
+    virtual void OnComponentAdded(GameObject* owner, IComponent* component) {}
+
     virtual void Init() {
     } // Optional initialization function for components that need it
 
@@ -90,6 +111,11 @@ class IComponent {
     }
 
     inline bool IsEnabled() const { return m_isEnabled; }
+
+    /// @brief Get the GameObject that owns this component.
+    /// @return The owning GameObject.
+    /// @since v0.0.3
+    GameObject* GetOwner() const noexcept { return m_owner; }
 
     IComponent(GameObject* owner) : m_owner(owner) {}
     IComponent(GameObject* owner, bool isEnabled)

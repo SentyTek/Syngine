@@ -113,6 +113,7 @@ class BillboardComponent : public Syngine::IComponent {
     /// @return A pointer to the serialized data node representing the
     /// BillboardComponent's state
     Serializer::DataNode Serialize() const override;
+    bool                 Deserialize(const Serializer::DataNode& data) override;
 
     /// @brief Initialize the billboard component
     /// @param bundlePath Path to the shader bundle containing the billboard

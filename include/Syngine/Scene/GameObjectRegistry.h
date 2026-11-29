@@ -57,6 +57,39 @@ class GameObjectRegistry {
     static GameObject&
     Instantiate(const Syngine::Serializer::DataNode& dataNode) noexcept;
 
+    /// @brief Restore a serialized object using its previous runtime ID.
+    /// @param dataNode Serialized object data.
+    /// @param uuid Runtime ID to restore.
+    /// @return The restored object, or nullptr if the ID is already in use.
+    /// @note Serialized children are instantiated with new runtime IDs.
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    static GameObject* Restore(const Serializer::DataNode& dataNode,
+                               const Syngine::UUID&        uuid);
+
+    /// @brief Cancel a pending removal of an object.
+    /// @param uuid Runtime ID of the object.
+    /// @return True if the removal was cancelled.
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    static bool CancelRemoval(const Syngine::UUID& uuid) noexcept;
+
+    /// @brief Check whether an object is queued for removal.
+    /// @param uuid Runtime ID of the object.
+    /// @return True if the object is queued for removal.
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    static bool IsRemovalPending(const Syngine::UUID& uuid) noexcept;
+
+    /// @brief Check whether a component is queued for removal.
+    /// @param object Owner of the component.
+    /// @param type Component type.
+    /// @return True if the component is queued for removal.
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    static bool IsComponentRemovalPending(GameObject* object,
+                                          ComponentTypeID type) noexcept;
+
     /// @brief Clone an existing GameObject and add the clone to the registry.
     /// @param original The GameObject to clone.
     /// @return A reference to the newly created clone GameObject.
@@ -238,6 +271,12 @@ class GameObjectRegistry {
     _RemoveQueuedObjectComponents() noexcept; // Process the queue of GameObject
                                               // components to remove at the end
                                               // of the frame
+
+    static bool _CancelComponentRemoval(GameObject*              object,
+                                        Syngine::ComponentTypeID type) noexcept;
+    static bool
+    _IsComponentRemovalPending(GameObject*              object,
+                               Syngine::ComponentTypeID type) noexcept;
 
     friend class GameObject;
     friend class Core;

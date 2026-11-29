@@ -77,6 +77,19 @@ Serializer::DataNode ZoneComponent::Serialize() const {
     return node;
 }
 
+bool ZoneComponent::Deserialize(const Serializer::DataNode& data) {
+    Init(static_cast<ZoneShape>(data["shape"].As<int>(0)),
+         Math::Vector3(
+             data["position"].As<std::vector<float>>({ 0.0f, 0.0f, 0.0f })),
+         Math::Vector3(
+             data["size"].As<std::vector<float>>({ 1.0f, 1.0f, 1.0f })),
+         data["oneShot"].As<bool>(false));
+    SetRotation(data["rotation"].As<Math::Quaternion>());
+    SetActive(data["active"].As<bool>(true));
+    SetTags(data["tags"].As<std::vector<std::string>>({}));
+    return true;
+}
+
 void ZoneComponent::Init(ZoneShape            shape,
                          const Math::Vector3& pos,
                          const Math::Vector3& size,
@@ -281,14 +294,10 @@ static Syngine::ComponentRegistrar s_zoneRegistrar(
             data["position"].As<std::vector<float>>({ 0.0f, 0.0f, 0.0f });
         std::vector<float> size =
             data["size"].As<std::vector<float>>({ 1.0f, 1.0f, 1.0f });
-        std::vector<float> rot =
-            data["rotation"].As<std::vector<float>>({ 0.0f, 0.0f, 0.0f });
         bool oneShot = data["oneShot"].As<bool>(false);
         auto comp    = std::make_unique<ZoneComponent>(
             owner, shape, Math::Vector3(pos), Math::Vector3(size), oneShot);
-        comp->SetRotation(Math::Quaternion(rot));
-        comp->SetActive(data["active"].As<bool>(true));
-        comp->SetTags(data["tags"].As<std::vector<std::string>>({}));
+        comp->Deserialize(data);
         return comp;
     },
 

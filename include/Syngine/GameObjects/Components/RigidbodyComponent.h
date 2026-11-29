@@ -124,6 +124,9 @@ class RigidbodyComponent : public Syngine::IComponent {
     /// shape:parameters:position:rotation, separated by |. Vectors and
     /// quaternions use comma-separated components (x,y,z[,w]).
     Serializer::DataNode Serialize() const override;
+    bool                 Deserialize(const Serializer::DataNode& data) override;
+    void OnComponentRemoved(GameObject* owner, IComponent* component) override;
+    void OnComponentAdded(GameObject* owner, IComponent* component) override;
 
     /// @brief Initialize the RigidbodyComponent
     /// @param params Rigidbody parameters to initialize the component

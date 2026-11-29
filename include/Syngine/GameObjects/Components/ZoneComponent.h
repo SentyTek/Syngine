@@ -126,6 +126,7 @@ class ZoneComponent : public Syngine::IComponent {
     /// @return A pointer to the serialized data node representing the
     /// ZoneComponent's state
     Serializer::DataNode Serialize() const override;
+    bool                 Deserialize(const Serializer::DataNode& data) override;
 
     ~ZoneComponent();
 

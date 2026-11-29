@@ -72,6 +72,7 @@ class TransformComponent : public Syngine::IComponent {
     /// @return A pointer to the serialized data node representing the
     /// TransformComponent's state
     Serializer::DataNode Serialize() const override;
+    bool                 Deserialize(const Serializer::DataNode& data) override;
 
     /// @brief Initializes the transform component with default values.
     /// @param position Initial position of the GameObject

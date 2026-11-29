@@ -42,8 +42,12 @@ float CapsuleCenterOffset(float height) { return height * 0.5f; }
 PlayerComponent::PlayerComponent(GameObject*               owner,
                                  Syngine::CameraComponent* camera)
     : IComponent(owner) {
-    if (!Core::IsPhysicsEnabled()) return;
-    this->Init(camera);
+    m_camera = camera;
+    if (camera && camera->GetOwner())
+        m_cameraOwnerId = camera->GetOwner()->GetID();
+    else if (owner)
+        m_cameraOwnerId = owner->GetID();
+    if (Core::IsPhysicsEnabled() && camera) this->Init(camera);
 }
 
 // I don't like this.
@@ -54,6 +58,7 @@ PlayerComponent::PlayerComponent(const PlayerComponent& other)
     if (!Core::IsPhysicsEnabled()) return;
 
     this->m_camera          = other.m_camera;
+    this->m_cameraOwnerId   = other.m_cameraOwnerId;
     this->m_window          = other.m_window;
     this->m_physicsManager  = other.m_physicsManager;
     this->m_transform       = other.m_transform;
@@ -141,6 +146,87 @@ Serializer::DataNode PlayerComponent::Serialize() const {
     return node;
 }
 
+bool PlayerComponent::Deserialize(const Serializer::DataNode& data) {
+    const bool rebuild =
+        m_character && (standHeight != data["standHeight"].As<float>(1.8f) ||
+                        playerRadius != data["playerRadius"].As<float>(0.3f));
+    moveSpeed       = data["moveSpeed"].As<float>(5.0f);
+    sprintMult      = data["sprintMult"].As<float>(1.5f);
+    crouchSpeed     = data["crouchSpeed"].As<float>(0.5f);
+    enableSprinting = data["enableSprinting"].As<bool>(true);
+    enableCrouching = data["enableCrouching"].As<bool>(true);
+    enableSliding   = data["enableSliding"].As<bool>(true);
+    if (data.Has("enableMovement"))
+        enableMovement = data["enableMovement"].As<bool>();
+    if (data.Has("enableJumping"))
+        enableJumping = data["enableJumping"].As<bool>();
+    standHeight    = data["standHeight"].As<float>(1.8f);
+    crouchHeight   = data["crouchHeight"].As<float>(1.0f);
+    playerRadius   = data["playerRadius"].As<float>(0.3f);
+    mouseSens      = data["mouseSens"].As<float>(0.1f);
+    maxPitchAngle  = data["maxPitchAngle"].As<float>(89.0f);
+    normalFov      = data["normalFov"].As<float>(70.0f);
+    sprintFov      = data["sprintFov"].As<float>(90.0f);
+    crouchFov      = data["crouchFov"].As<float>(60.0f);
+    slideFov       = data["slideFov"].As<float>(100.0f);
+    slideDecay     = data["slideDecay"].As<float>(4.5f);
+    slideSpeedMult = data["slideSpeedMult"].As<float>(1.45f);
+    if (rebuild) {
+        m_character->RemoveFromPhysicsSystem();
+        m_character = nullptr;
+        Init(m_camera);
+    }
+    return true;
+}
+
+void PlayerComponent::OnComponentRemoved(GameObject* owner,
+                                         IComponent* component) {
+    if ((owner == m_owner && component == m_transform) ||
+        component == m_camera) {
+        if (m_character) {
+            m_character->RemoveFromPhysicsSystem();
+            m_character = nullptr;
+        }
+        if (component == m_transform) m_transform = nullptr;
+        if (component == m_camera) m_camera = nullptr;
+    }
+}
+
+void PlayerComponent::OnComponentAdded(GameObject* owner,
+                                       IComponent* component) {
+    if (owner == m_owner &&
+        component->GetComponentType() == SYN_COMPONENT_TRANSFORM)
+        m_transform = owner->GetComponent<TransformComponent>();
+    if (owner && owner->GetID() == m_cameraOwnerId &&
+        component->GetComponentType() == SYN_COMPONENT_CAMERA)
+        m_camera = owner->GetComponent<CameraComponent>();
+    if (component == this && m_owner) {
+        m_transform = m_owner->GetComponent<TransformComponent>();
+        if (m_owner->GetID() == m_cameraOwnerId)
+            m_camera = m_owner->GetComponent<CameraComponent>();
+    }
+    if (Core::IsPhysicsEnabled() && !m_character && m_transform && m_camera)
+        Init(m_camera);
+}
+
+bool PlayerComponent::SetCamera(CameraComponent* camera) {
+    if (!camera || !camera->GetOwner()) {
+        Logger::Error("PlayerComponent requires a camera with an owner");
+        return false;
+    }
+    if (camera == m_camera) return true;
+    if (m_character) {
+        m_character->RemoveFromPhysicsSystem();
+        m_character = nullptr;
+    }
+    m_camera        = camera;
+    m_cameraOwnerId = camera->GetOwner()->GetID();
+    if (Core::IsPhysicsEnabled() && m_owner &&
+        m_owner->GetComponent<TransformComponent>())
+        Init(camera);
+    return true;
+}
+
 void PlayerComponent::Init(Syngine::CameraComponent* camera) {
     m_transform = m_owner->GetComponent<TransformComponent>();
 
@@ -195,7 +281,8 @@ Syngine::ComponentTypeID PlayerComponent::GetComponentType() {
 }
 
 void PlayerComponent::_HandleInput(const SDL_Event& event) {
-    if (!m_transform || !m_camera) {
+    if (!Core::IsPhysicsEnabled()) return;
+    if (!m_transform || !m_camera || !m_character) {
         Syngine::Logger::Error(
             "PlayerComponent is missing a required component");
         return;
@@ -234,7 +321,8 @@ void PlayerComponent::_HandleInput(const SDL_Event& event) {
 }
 
 void PlayerComponent::Update(float deltaTime) {
-    if (!m_transform || !m_camera) {
+    if (!Core::IsPhysicsEnabled()) return;
+    if (!m_transform || !m_camera || !m_character) {
         Syngine::Logger::Error(
             "PlayerComponent is missing a required component");
         return;
@@ -465,7 +553,8 @@ void PlayerComponent::Update(float deltaTime) {
 }
 
 void PlayerComponent::PostPhysicsUpdate() {
-    if (!m_transform || !m_camera) {
+    if (!Core::IsPhysicsEnabled()) return;
+    if (!m_transform || !m_camera || !m_character) {
         Syngine::Logger::Error(
             "PlayerComponent is missing a required component");
         return;
@@ -610,27 +699,7 @@ static Syngine::ComponentRegistrar s_playerRegistrar(
     [](GameObject*                 owner,
        const Serializer::DataNode& data) -> std::unique_ptr<IComponent> {
         auto playerComp = std::make_unique<PlayerComponent>(owner, nullptr);
-        playerComp->moveSpeed       = data["moveSpeed"].As<float>(5.0f);
-        playerComp->sprintMult      = data["sprintMult"].As<float>(1.5f);
-        playerComp->crouchSpeed     = data["crouchSpeed"].As<float>(0.5f);
-        playerComp->enableSprinting = data["enableSprinting"].As<bool>(true);
-        playerComp->enableCrouching = data["enableCrouching"].As<bool>(true);
-        playerComp->enableSliding   = data["enableSliding"].As<bool>(true);
-        if (data.Has("enableMovement"))
-            playerComp->enableMovement = data["enableMovement"].As<bool>();
-        if (data.Has("enableJumping"))
-            playerComp->enableJumping = data["enableJumping"].As<bool>();
-        playerComp->standHeight     = data["standHeight"].As<float>(1.8f);
-        playerComp->crouchHeight    = data["crouchHeight"].As<float>(1.0f);
-        playerComp->playerRadius    = data["playerRadius"].As<float>(0.3f);
-        playerComp->mouseSens       = data["mouseSens"].As<float>(0.1f);
-        playerComp->maxPitchAngle   = data["maxPitchAngle"].As<float>(89.0f);
-        playerComp->normalFov       = data["normalFov"].As<float>(70.0f);
-        playerComp->sprintFov       = data["sprintFov"].As<float>(90.0f);
-        playerComp->crouchFov       = data["crouchFov"].As<float>(60.0f);
-        playerComp->slideFov        = data["slideFov"].As<float>(100.0f);
-        playerComp->slideDecay      = data["slideDecay"].As<float>(4.5f);
-        playerComp->slideSpeedMult  = data["slideSpeedMult"].As<float>(1.45f);
+        playerComp->Deserialize(data);
         return playerComp;
     });
 

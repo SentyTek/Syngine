@@ -92,12 +92,52 @@ Serializer::DataNode MeshComponent::Serialize() const {
     node / "type"   = static_cast<Syngine::ComponentTypeID>(SYN_COMPONENT_MESH);
     node / "bundle" = m_bundlePath;
     node / "path"   = m_modelPath;
-    node / "hasTextures" = m_loadTextures;
-    node / "receiveShadows" = receiveShadows;
-    node / "castShadows" = castShadows;
+    node / "hasTextures"     = m_loadTextures;
+    node / "receiveShadows"  = receiveShadows;
+    node / "castShadows"     = castShadows;
     node / "receiveSunLight" = receiveSunLight;
     // TODO: mats will need to be serialized at some point
     return node;
+}
+
+bool MeshComponent::Deserialize(const Serializer::DataNode& data) {
+    const std::string path =
+        data.Has("path") ? data["path"].As<std::string>() : "";
+    const std::string bundle = data.Has("bundle")
+                                   ? data["bundle"].As<std::string>()
+                                   : "meshes/meshes.spk";
+    const bool        textures =
+        data.Has("hasTextures") ? data["hasTextures"].As<bool>() : false;
+    if (path != m_modelPath || bundle != m_bundlePath ||
+        textures != m_loadTextures) {
+        if (m_isWaitingForMeshLoad) {
+            Logger::Error("Cannot update a mesh while it is loading");
+            return false;
+        }
+        if (!path.empty()) {
+            if (!LoadMesh(bundle, path, textures)) return false;
+            m_isReloadingMesh = true;
+        } else {
+            UnloadMesh();
+        }
+        m_modelPath    = path;
+        m_bundlePath   = bundle;
+        m_loadTextures = textures;
+    }
+    if (data.Has("receiveShadows"))
+        receiveShadows = data["receiveShadows"].As<bool>();
+    if (data.Has("castShadows")) castShadows = data["castShadows"].As<bool>();
+    if (data.Has("receiveSunLight"))
+        receiveSunLight = data["receiveSunLight"].As<bool>();
+    return true;
+}
+
+void MeshComponent::OnComponentRemoved(GameObject* owner,
+                                       IComponent* component) {
+    if (owner == m_owner && component == m_transform) {
+        m_transform = nullptr;
+        m_aabbDirty = true;
+    }
 }
 
 void MeshComponent::Init(const std::string& bundlePath,
@@ -573,12 +613,7 @@ static Syngine::ComponentRegistrar s_meshRegistrar(
             data.Has("hasTextures") ? data["hasTextures"].As<bool>() : false;
         auto meshComp = std::make_unique<MeshComponent>(
             owner, bundlePath, path, hasTextures);
-        if (data.Has("receiveShadows"))
-            meshComp->receiveShadows = data["receiveShadows"].As<bool>();
-        if (data.Has("castShadows"))
-            meshComp->castShadows = data["castShadows"].As<bool>();
-        if (data.Has("receiveSunLight"))
-            meshComp->receiveSunLight = data["receiveSunLight"].As<bool>();
+        meshComp->Deserialize(data);
         return meshComp;
     },
 

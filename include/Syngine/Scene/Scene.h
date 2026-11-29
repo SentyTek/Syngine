@@ -74,6 +74,12 @@ class SceneInstance {
         }
     }
 
+    ~SceneInstance() {
+        for (const auto& id : m_gameObjects) {
+            GameObjectRegistry::RemoveGameObjectByID(id);
+        }
+    }
+
     SceneInstance(const SceneInstance&)            = delete;
     SceneInstance& operator=(const SceneInstance&) = delete;
 

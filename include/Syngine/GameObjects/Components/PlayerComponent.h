@@ -82,6 +82,21 @@ class PlayerComponent : public Syngine::IComponent {
     /// @return A pointer to the serialized data node representing the
     /// PlayerComponent's state
     Serializer::DataNode Serialize() const override;
+    bool                 Deserialize(const Serializer::DataNode& data) override;
+    void OnComponentRemoved(GameObject* owner, IComponent* component) override;
+    void OnComponentAdded(GameObject* owner, IComponent* component) override;
+
+    /// @brief Get the camera currently used by this player.
+    /// @return The camera, or nullptr if unavailable.
+    /// @since v0.0.3
+    CameraComponent* GetCamera() const noexcept { return m_camera; }
+
+    /// @brief Change the camera used by this player.
+    /// @param camera The camera to use.
+    /// @return True if the camera was assigned.
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    bool SetCamera(CameraComponent* camera);
 
     /// @brief Initializes the player component with camera, window, and physics
     /// manager.
@@ -196,7 +211,8 @@ class PlayerComponent : public Syngine::IComponent {
   private:
     TransformComponent*       m_transform = nullptr;
     Syngine::CameraComponent* m_camera    = nullptr;
-    SDL_Window*               m_window    = nullptr;
+    Syngine::UUID             m_cameraOwnerId;
+    SDL_Window*               m_window = nullptr;
 
     float m_targetEyeHeight =
         standHeight * 0.9f; // offset from feet to eye level. This is the target

@@ -82,6 +82,9 @@ GameObject::GameObject(const Serializer::DataNode& data, Syngine::UUID uuid)
 }
 
 GameObject::~GameObject() {
+    for (GameObject* child : GetChildren()) {
+        if (child) child->SetParent(nullptr);
+    }
     // Notify parent that this game object is being removed
     if (this->GetParent()) {
         this->GetParent()->RemoveChild(this);
@@ -144,6 +147,37 @@ IComponent* GameObject::GetComponent(Syngine::ComponentTypeID type) const {
     }
 
     return it->second.get();
+}
+
+IComponent* GameObject::RestoreComponent(Syngine::ComponentTypeID    type,
+                                         const Serializer::DataNode& data) {
+    if (auto* existing = GetComponent(type)) {
+        if (!GameObjectRegistry::_IsComponentRemovalPending(this, type)) {
+            Logger::Error("Cannot restore component that already exists: " +
+                          std::to_string(type));
+            return nullptr;
+        }
+        if (!existing->Deserialize(data)) {
+            Logger::Error("Cannot restore existing component type " +
+                          std::to_string(type));
+            return nullptr;
+        }
+        GameObjectRegistry::_CancelComponentRemoval(this, type);
+        if (data.Has("enabled") &&
+            existing->IsEnabled() != data["enabled"].As<bool>())
+            existing->SetEnabled(data["enabled"].As<bool>());
+        return existing;
+    }
+
+    auto component = ComponentRegistry::Instantiate(type, this, data);
+    if (!component) return nullptr;
+    auto* result     = component.get();
+    components[type] = std::move(component);
+    if (data.Has("enabled") &&
+        result->IsEnabled() != data["enabled"].As<bool>())
+        result->SetEnabled(data["enabled"].As<bool>());
+    GameObjectRegistry::_NotifyComponentAdded(this, type);
+    return result;
 }
 
 Serializer::DataNode GameObject::Serialize() const {

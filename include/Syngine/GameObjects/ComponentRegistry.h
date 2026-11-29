@@ -79,6 +79,12 @@ class ComponentRegistry {
                 GameObject*                 owner,
                 const Serializer::DataNode& data);
 
+    /// @brief Check whether a component type has a registered factory.
+    /// @param type The component type ID.
+    /// @return True if the type is registered.
+    /// @since v0.0.3
+    static bool IsRegistered(Syngine::ComponentTypeID type);
+
     /// @brief Register Lua bindings for component creation and manipulation
     /// @param lua The Lua state to register the bindings with
     static void RegisterLuaBindings(sol::state& lua);

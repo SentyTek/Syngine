@@ -13,11 +13,44 @@
 #include <Syngine/GameObjects/Components/RigidbodyComponent.h>
 #include <Syngine/GameObjects/Components/ZoneComponent.h>
 #include <Syngine/GameObjects/Components/TransformComponent.h>
+#include <Syngine/Graphics/Rendering/Renderer.h>
 #include <Syngine/Scene/ZoneSystem.h>
 #include <Syngine/Utils/UUID.h>
 #include <utility>
 
 namespace Syngine {
+
+namespace {
+void NotifyRemoved(GameObject* owner, IComponent* component) {
+    if (component == Renderer::GetActiveCamera())
+        Renderer::SetActiveCamera(nullptr);
+    for (const auto& [type, dependent] : owner->GetComponents()) {
+        if (dependent.get() != component)
+            dependent->OnComponentRemoved(owner, component);
+    }
+    if (component->GetComponentType() == SYN_COMPONENT_CAMERA) {
+        for (const auto& [id, object] :
+             GameObjectRegistry::GetAllGameObjects()) {
+            if (&object == owner) continue;
+            for (const auto& [type, dependent] : object.GetComponents())
+                dependent->OnComponentRemoved(owner, component);
+        }
+    }
+}
+
+void NotifyAdded(GameObject* owner, IComponent* component) {
+    if (component->GetComponentType() == SYN_COMPONENT_CAMERA) {
+        for (const auto& [id, object] :
+             GameObjectRegistry::GetAllGameObjects()) {
+            if (&object == owner) continue;
+            for (const auto& [type, dependent] : object.GetComponents())
+                dependent->OnComponentAdded(owner, component);
+        }
+    }
+    for (const auto& [type, dependent] : owner->GetComponents())
+        dependent->OnComponentAdded(owner, component);
+}
+} // namespace
 
 // Static member initialization
 std::unordered_map<Syngine::UUID, GameObject> GameObjectRegistry::m_AllObjects;
@@ -54,15 +87,7 @@ GameObjectRegistry::CreateGameObject(std::string              name,
 
 GameObject&
 GameObjectRegistry::Instantiate(const Serializer::Prefab& prefab) noexcept {
-    Syngine::UUID uuid;
-    do {
-        uuid = GenerateUUID();
-    } while (m_AllObjects.contains(uuid));
-    auto [it, inserted] = m_AllObjects.emplace(
-        std::piecewise_construct,
-        std::forward_as_tuple(uuid),
-        std::forward_as_tuple(prefab.rootGameObjectData, uuid));
-    return it->second;
+    return Instantiate(prefab.rootGameObjectData);
 }
 
 GameObject& GameObjectRegistry::Instantiate(
@@ -71,11 +96,63 @@ GameObject& GameObjectRegistry::Instantiate(
     do {
         uuid = GenerateUUID();
     } while (m_AllObjects.contains(uuid));
+    Serializer::DataNode rootData = dataNode;
+    rootData["children"]          = Serializer::DataNode{};
     auto [it, inserted] =
         m_AllObjects.emplace(std::piecewise_construct,
                              std::forward_as_tuple(uuid),
-                             std::forward_as_tuple(dataNode, uuid));
-    return it->second;
+                             std::forward_as_tuple(rootData, uuid));
+    GameObject& root = it->second;
+    if (dataNode.Has("children") && dataNode["children"].IsArray()) {
+        const auto& children = dataNode["children"];
+        for (size_t i = 0; i < children.Size(); ++i)
+            root.AddChild(&Instantiate(children.At(i)));
+    }
+    return root;
+}
+
+GameObject* GameObjectRegistry::Restore(const Serializer::DataNode& dataNode,
+                                        const Syngine::UUID&        uuid) {
+    if (m_AllObjects.contains(uuid)) {
+        Logger::Error(
+            "Cannot restore GameObject: runtime ID is already in use");
+        return nullptr;
+    }
+    Serializer::DataNode rootData = dataNode;
+    rootData["children"]          = Serializer::DataNode{};
+    auto [it, inserted] =
+        m_AllObjects.emplace(std::piecewise_construct,
+                             std::forward_as_tuple(uuid),
+                             std::forward_as_tuple(rootData, uuid));
+    GameObject* root = &it->second;
+    if (dataNode.Has("children") && dataNode["children"].IsArray()) {
+        const auto& children = dataNode["children"];
+        for (size_t i = 0; i < children.Size(); ++i)
+            root->AddChild(&Instantiate(children.At(i)));
+    }
+    return root;
+}
+
+bool GameObjectRegistry::CancelRemoval(const Syngine::UUID& uuid) noexcept {
+    auto it = m_AllObjects.find(uuid);
+    if (it == m_AllObjects.end()) return false;
+    auto*      object  = &it->second;
+    const auto oldSize = m_queueToRemove.size();
+    std::erase(m_queueToRemove, object);
+    return oldSize != m_queueToRemove.size();
+}
+
+bool GameObjectRegistry::IsRemovalPending(const Syngine::UUID& uuid) noexcept {
+    auto it = m_AllObjects.find(uuid);
+    return it != m_AllObjects.end() &&
+           std::find(m_queueToRemove.begin(),
+                     m_queueToRemove.end(),
+                     &it->second) != m_queueToRemove.end();
+}
+
+bool GameObjectRegistry::IsComponentRemovalPending(
+    GameObject* object, ComponentTypeID type) noexcept {
+    return _IsComponentRemovalPending(object, type);
 }
 
 GameObject&
@@ -111,8 +188,10 @@ void GameObjectRegistry::RemoveGameObject(GameObject* gameObject) noexcept {
         }
     }
 
-    m_queueToRemove.push_back(
-        gameObject); // Queue for removal at the end of the frame
+    if (std::find(m_queueToRemove.begin(), m_queueToRemove.end(), gameObject) ==
+        m_queueToRemove.end()) {
+        m_queueToRemove.push_back(gameObject);
+    }
 }
 
 void GameObjectRegistry::RemoveGameObjectByID(
@@ -122,18 +201,12 @@ void GameObjectRegistry::RemoveGameObjectByID(
         return; // GameObject not found
     }
 
-    // Tell children to delete themselves
-    for (GameObject* child : it->second.GetChildren()) {
-        if (child) {
-            RemoveGameObject(child);
-        }
-    }
-
-    m_queueToRemove.push_back(
-        &it->second); // Queue for removal at the end of the frame
+    RemoveGameObject(&it->second);
 }
 
 void GameObjectRegistry::Clear() noexcept {
+    m_queueToRemove.clear();
+    m_queueToRemoveComponents.clear();
     m_RenderableObjects.clear();
     m_PhysicsObjects.clear();
     m_ScriptedObjects.clear();
@@ -145,6 +218,11 @@ void GameObjectRegistry::Clear() noexcept {
 void GameObjectRegistry::_RemoveQueuedObjects() noexcept {
     if (m_queueToRemove.empty()) return; // Nothing to remove
     for (GameObject* obj : m_queueToRemove) {
+        std::erase_if(m_queueToRemoveComponents, [obj](const auto& queued) {
+            return queued.first == obj;
+        });
+        for (const auto& [type, component] : obj->GetComponents())
+            NotifyRemoved(obj, component.get());
         // Lambda to remove from indexed sublists. No, I do not like this either
         // reply: what's wrong with it?
         auto removeFrom = [&](std::vector<GameObject*>& vec) {
@@ -187,6 +265,17 @@ void GameObjectRegistry::_RemoveQueuedObjectComponents() noexcept {
             type == Syngine::SYN_COMPONENT_LIGHT_DIRECTIONAL
                 ? object->GetComponent<DirectionalLightComponent>()
                 : nullptr;
+        auto* component = object->GetComponent(type);
+        if (!component) continue;
+        NotifyRemoved(object, component);
+        if (type == SYN_COMPONENT_TRANSFORM) {
+            auto* transform = object->GetComponent<TransformComponent>();
+            for (auto* child : object->GetChildren()) child->SetParent(nullptr);
+            transform->SetParent(nullptr);
+        }
+        if (type == SYN_COMPONENT_ZONE)
+            Core::_GetContext()->ZoneSystem->_UnregisterZone(
+                object->GetComponent<ZoneComponent>());
         object->components.erase(type);
 
         switch (type) {
@@ -232,10 +321,7 @@ void GameObjectRegistry::_RemoveQueuedObjectComponents() noexcept {
                 }
             }
             break;
-        case Syngine::SYN_COMPONENT_ZONE:
-            Core::_GetContext()->ZoneSystem->_UnregisterZone(
-                object->GetComponent<ZoneComponent>());
-            break;
+        case Syngine::SYN_COMPONENT_ZONE: break;
         default: break; // No action for other component types
         }
     }
@@ -357,13 +443,34 @@ void GameObjectRegistry::_NotifyComponentAdded(
         break;
     default: break; // No action for other component types
     }
+    if (auto* component = gameobject->GetComponent(type))
+        NotifyAdded(gameobject, component);
 }
 
 void GameObjectRegistry::_NotifyComponentRemoved(
     GameObject* gameobject, Syngine::ComponentTypeID type) noexcept {
     if (!gameobject || !gameobject->HasComponent(type)) return;
 
-    m_queueToRemoveComponents.push_back({ gameobject, type });
+    const auto entry = std::make_pair(gameobject, type);
+    if (std::find(m_queueToRemoveComponents.begin(),
+                  m_queueToRemoveComponents.end(),
+                  entry) == m_queueToRemoveComponents.end())
+        m_queueToRemoveComponents.push_back(entry);
+}
+
+bool GameObjectRegistry::_CancelComponentRemoval(
+    GameObject* object, Syngine::ComponentTypeID type) noexcept {
+    const auto size = m_queueToRemoveComponents.size();
+    std::erase(m_queueToRemoveComponents, std::make_pair(object, type));
+    return size != m_queueToRemoveComponents.size();
+}
+
+bool GameObjectRegistry::_IsComponentRemovalPending(
+    GameObject* object, Syngine::ComponentTypeID type) noexcept {
+    return std::find(m_queueToRemoveComponents.begin(),
+                     m_queueToRemoveComponents.end(),
+                     std::make_pair(object, type)) !=
+           m_queueToRemoveComponents.end();
 }
 
 } // namespace Syngine

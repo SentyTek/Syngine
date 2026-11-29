@@ -61,6 +61,13 @@ Serializer::DataNode TransformComponent::Serialize() const {
     return transformNode;
 }
 
+bool TransformComponent::Deserialize(const Serializer::DataNode& data) {
+    Init(data["position"].As<std::vector<float>>({ 0.0f, 0.0f, 0.0f }),
+         data["rotation"].As<std::vector<float>>({ 0.0f, 0.0f, 0.0f, 1.0f }),
+         data["scale"].As<std::vector<float>>({ 1.0f, 1.0f, 1.0f }));
+    return true;
+}
+
 void TransformComponent::Init(Vector3    position,
                               Quaternion rotation,
                               Vector3    scale) {
@@ -325,14 +332,8 @@ static Syngine::ComponentRegistrar s_transformRegistrar(
     // Instantiate
     [](GameObject*                 owner,
        const Serializer::DataNode& data) -> std::unique_ptr<IComponent> {
-        std::vector<float> pos =
-            data["position"].As<std::vector<float>>({ 0.0f, 0.0f, 0.0f });
-        std::vector<float> rot =
-            data["rotation"].As<std::vector<float>>({ 0.0f, 0.0f, 0.0f, 1.0f });
-        std::vector<float> scale =
-            data["scale"].As<std::vector<float>>({ 1.0f, 1.0f, 1.0f });
         auto comp = std::make_unique<TransformComponent>(owner);
-        comp->Init(pos, rot, scale); // This probably isn't Good Practice
+        comp->Deserialize(data);
         return comp;
     },
 

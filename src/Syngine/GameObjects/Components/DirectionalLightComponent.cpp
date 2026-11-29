@@ -33,6 +33,14 @@ Serializer::DataNode DirectionalLightComponent::Serialize() const {
     return node;
 }
 
+bool DirectionalLightComponent::Deserialize(const Serializer::DataNode& data) {
+    if (data.Has("direction"))
+        SetDirectionVector(data["direction"].As<Math::Vec3>());
+    if (data.Has("color")) SetColor(data["color"].As<Math::Vec3>());
+    if (data.Has("intensity")) SetIntensity(data["intensity"].As<float>());
+    return true;
+}
+
 static Syngine::ComponentRegistrar s_directionalLightRegistrar(
     Syngine::SYN_COMPONENT_LIGHT_DIRECTIONAL,
     // ParseXML: XML element -> DataNode
@@ -78,7 +86,9 @@ static Syngine::ComponentRegistrar s_directionalLightRegistrar(
                                : Math::Vec3(1.0f, 1.0f, 1.0f);
         float      intensity =
             data.Has("intensity") ? data["intensity"].As<float>() : 1.0f;
-        return std::make_unique<DirectionalLightComponent>(
+        auto comp = std::make_unique<DirectionalLightComponent>(
             owner, direction, color, intensity);
+        comp->Deserialize(data);
+        return comp;
     });
 } // namespace Syngine

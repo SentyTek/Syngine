@@ -113,6 +113,41 @@ Serializer::DataNode BillboardComponent::Serialize() const {
     return billboardNode;
 }
 
+bool BillboardComponent::Deserialize(const Serializer::DataNode& data) {
+    const std::string texture =
+        data.Has("texturePath") ? data["texturePath"].As<std::string>() : "";
+    const std::string bundle =
+        data.Has("bundlePath") ? data["bundlePath"].As<std::string>() : "";
+    if (texture != m_texturePath || bundle != m_bundlePath) {
+        bgfx::TextureHandle newTexture = BGFX_INVALID_HANDLE;
+        if (!texture.empty()) {
+            newTexture = Syngine::LoadTextureFromBundle(
+                Syngine::Internal::ResolvePath(bundle.c_str()), texture);
+            if (!bgfx::isValid(newTexture)) {
+                Logger::Error("Failed to load billboard texture: " + texture);
+                return false;
+            }
+        }
+        if (bgfx::isValid(m_texture)) bgfx::destroy(m_texture);
+        m_texture     = newTexture;
+        m_texturePath = texture;
+        m_bundlePath  = bundle;
+        m_material.SetTexture("s_albedo", m_texture, 0, 0);
+    }
+    if (data.Has("size")) size = data["size"].As<float>();
+    if (data.Has("mode")) {
+        const int mode = data["mode"].As<int>();
+        if (mode >= 0 && mode < static_cast<int>(BillboardMode::COUNT))
+            m_mode = static_cast<BillboardMode>(mode);
+    }
+    if (data.Has("rotation")) SetRot(data["rotation"].As<Math::Vector3>());
+    if (data.Has("receiveShadows"))
+        receiveShadows = data["receiveShadows"].As<bool>();
+    if (data.Has("receiveSunLight"))
+        receiveSunLight = data["receiveSunLight"].As<bool>();
+    return true;
+}
+
 void BillboardComponent::Init(const std::string& bundlePath,
                               const std::string& texturePath) {
     // Load the texture for the billboard
@@ -178,12 +213,7 @@ static Syngine::ComponentRegistrar s_billboardRegistrar(
             data.Has("bundlePath") ? data["bundlePath"].As<std::string>() : "";
         auto component = std::make_unique<BillboardComponent>(
             owner, bundlePath, texturePath, mode, size);
-        if (data.Has("rotation"))
-            component->SetRot(data["rotation"].As<Math::Vector3>());
-        if (data.Has("receiveShadows"))
-            component->receiveShadows = data["receiveShadows"].As<bool>();
-        if (data.Has("receiveSunLight"))
-            component->receiveSunLight = data["receiveSunLight"].As<bool>();
+        component->Deserialize(data);
         return component;
     },
 

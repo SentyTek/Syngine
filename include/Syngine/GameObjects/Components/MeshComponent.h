@@ -88,6 +88,8 @@ class MeshComponent : public Syngine::IComponent {
     /// @return A pointer to the serialized data node representing the
     /// MeshComponent's state
     Serializer::DataNode Serialize() const override;
+    bool                 Deserialize(const Serializer::DataNode& data) override;
+    void OnComponentRemoved(GameObject* owner, IComponent* component) override;
 
     /// @brief Initialize the mesh component
     /// @param bundlePath Path to the shader bundle containing the mesh

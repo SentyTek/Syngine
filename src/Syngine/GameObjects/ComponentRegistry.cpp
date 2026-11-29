@@ -57,7 +57,15 @@ ComponentRegistry::Instantiate(Syngine::ComponentTypeID    type,
                       std::to_string(type));
         return nullptr;
     }
-    return it->second.instantiate(owner, data);
+    auto component = it->second.instantiate(owner, data);
+    if (!component)
+        Logger::Error("ComponentRegistry: Factory failed for component type " +
+                      std::to_string(type));
+    return component;
+}
+
+bool ComponentRegistry::IsRegistered(Syngine::ComponentTypeID type) {
+    return m_registry().contains(type);
 }
 
 void ComponentRegistry::_RegisterAllLuaBindings(sol::state& lua) {
