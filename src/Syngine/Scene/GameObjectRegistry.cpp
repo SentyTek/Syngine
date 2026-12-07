@@ -163,9 +163,10 @@ GameObjectRegistry::CloneGameObject(const GameObject& original) noexcept {
     clone.gizmo    = original.gizmo;
 
     for (const auto& [type, component] : original.components) {
-        auto clonedComponent     = component->Clone();
-        clonedComponent->m_owner = &clone;
+        auto clonedComponent     = component->Clone(&clone);
         clone.components[type]   = std::move(clonedComponent);
+
+        _NotifyComponentAdded(&clone, type);
     }
 
     return clone;

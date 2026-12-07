@@ -23,6 +23,23 @@ DirectionalLightComponent::DirectionalLightComponent(
     this->m_owner->gizmo = "g_light_sun";
 }
 
+DirectionalLightComponent::DirectionalLightComponent(
+    const DirectionalLightComponent& other, GameObject* owner)
+    : IComponent(owner, other.m_isEnabled), m_direction(other.m_direction),
+      m_color(other.m_color), m_intensity(other.m_intensity),
+      m_enabled(other.m_enabled) {}
+
+DirectionalLightComponent& DirectionalLightComponent::operator=(
+    const DirectionalLightComponent& other) {
+    if (this != &other) {
+        m_direction = other.m_direction;
+        m_color     = other.m_color;
+        m_intensity = other.m_intensity;
+        m_enabled   = other.m_enabled;
+    }
+    return *this;
+}
+
 Serializer::DataNode DirectionalLightComponent::Serialize() const {
     Serializer::DataNode node;
     node / "type" = static_cast<Syngine::ComponentTypeID>(

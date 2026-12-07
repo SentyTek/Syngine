@@ -113,13 +113,14 @@ class ZoneComponent : public Syngine::IComponent {
                   const Math::Vector3& size,
                   bool                 oneShot = false);
 
-    ZoneComponent(const ZoneComponent& other);
+    ZoneComponent(const ZoneComponent& other, GameObject* owner);
+    ZoneComponent(const ZoneComponent& other) = delete;
     ZoneComponent& operator=(const ZoneComponent& other);
 
     /// @brief Clone the ZoneComponent
     /// @return A unique pointer to the cloned ZoneComponent
-    std::unique_ptr<IComponent> Clone() const override {
-        return std::make_unique<ZoneComponent>(*this);
+    std::unique_ptr<IComponent> Clone(GameObject* owner) const override {
+        return std::make_unique<ZoneComponent>(*this, owner);
     }
 
     /// @brief Serializes the ZoneComponent to a data node

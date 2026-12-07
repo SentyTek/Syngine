@@ -58,8 +58,9 @@ class IComponent {
 
     /// @brief Clone the component, used for copying components when duplicating
     /// GameObjects or when copying components from one GameObject to another
+    /// @param owner The GameObject that will own the cloned component
     /// @return A unique pointer to the cloned component
-    virtual std::unique_ptr<IComponent> Clone() const = 0;
+    virtual std::unique_ptr<IComponent> Clone(GameObject* owner) const = 0;
 
     /// @brief Serialize the component to a data node
     /// @return A pointer to the serialized data node representing the
@@ -122,8 +123,8 @@ class IComponent {
     IComponent(GameObject* owner) : m_owner(owner) {}
     IComponent(GameObject* owner, bool isEnabled)
         : m_owner(owner), m_isEnabled(isEnabled) {}
-    IComponent(const IComponent& other)            = default;
-    IComponent& operator=(const IComponent& other) = default;
+    IComponent(const IComponent& other)            = delete;
+    IComponent& operator=(const IComponent& other) = delete;
 
     virtual ~IComponent() = default;
 #if defined(SYN_TEST_MODE)

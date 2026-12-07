@@ -61,16 +61,23 @@ MeshComponent::MeshComponent(GameObject*        owner,
     this->Init(bundlePath, modelPath, loadTextures);
 }
 
-MeshComponent::MeshComponent(const MeshComponent& other)
-    : IComponent(other.m_owner) {
-    this->modelData = other.modelData; // Shallow copy, deep copy may be needed
-    this->m_bundlePath = other.m_bundlePath;
-    this->m_modelPath  = other.m_modelPath;
+MeshComponent::MeshComponent(const MeshComponent& other, GameObject* owner)
+    : IComponent(owner, other.m_isEnabled) {
+    this->modelData       = Syngine::ModelData();
+    this->modelData.valid = false;
+    this->m_loadTextures  = other.m_loadTextures;
+    this->m_bundlePath    = other.m_bundlePath;
+    this->m_modelPath     = other.m_modelPath;
+    this->receiveShadows  = other.receiveShadows;
+    this->castShadows     = other.castShadows;
+    this->receiveSunLight = other.receiveSunLight;
+    this->m_objectUVScaleOverride = other.m_objectUVScaleOverride;
+    this->bakeNodeTransforms = other.bakeNodeTransforms;
+    this->Init(this->m_bundlePath, this->m_modelPath, this->m_loadTextures);
 }
 
 MeshComponent& MeshComponent::operator=(const MeshComponent& other) {
     if (this != &other) {
-        IComponent::m_owner = other.m_owner;
         this->modelData     = other.modelData;
         this->m_bundlePath  = other.m_bundlePath;
         this->m_modelPath   = other.m_modelPath;

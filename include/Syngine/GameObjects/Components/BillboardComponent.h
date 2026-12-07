@@ -97,7 +97,8 @@ class BillboardComponent : public Syngine::IComponent {
                        BillboardMode mode = BillboardMode::CAMERA_ALIGNED,
                        float         size = 1.0f);
 
-    BillboardComponent(const BillboardComponent& other);
+    BillboardComponent(const BillboardComponent& other, GameObject* owner);
+    BillboardComponent(const BillboardComponent& other) = delete;
     BillboardComponent& operator=(const BillboardComponent& other);
 
     ~BillboardComponent();
@@ -105,8 +106,8 @@ class BillboardComponent : public Syngine::IComponent {
     /// @brief Get the type of this component
     /// @return The component type as an enum value
     ComponentTypeID             GetComponentType() override;
-    std::unique_ptr<IComponent> Clone() const override {
-        return std::make_unique<BillboardComponent>(*this);
+    std::unique_ptr<IComponent> Clone(GameObject* owner) const override {
+        return std::make_unique<BillboardComponent>(*this, owner);
     }
 
     /// @brief Serializes the BillboardComponent to a data node

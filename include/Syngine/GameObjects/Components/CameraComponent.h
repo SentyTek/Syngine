@@ -52,7 +52,8 @@ class CameraComponent : public Syngine::IComponent {
     /// @internal
     CameraComponent(GameObject* owner);
 
-    CameraComponent(const CameraComponent& other);
+    CameraComponent(const CameraComponent& other, GameObject* owner);
+    CameraComponent(const CameraComponent& other) = delete;
     CameraComponent& operator=(const CameraComponent& other);
 
     ~CameraComponent();
@@ -66,8 +67,8 @@ class CameraComponent : public Syngine::IComponent {
     /// @brief Clone the CameraComponent
     /// @return A unique pointer to the cloned CameraComponent
 
-    std::unique_ptr<IComponent> Clone() const override {
-        return std::make_unique<CameraComponent>(*this);
+    std::unique_ptr<IComponent> Clone(GameObject* owner) const override {
+        return std::make_unique<CameraComponent>(*this, owner);
     }
 
     /// @brief Serializes the CameraComponent to a data node

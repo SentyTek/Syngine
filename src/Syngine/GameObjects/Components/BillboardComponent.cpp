@@ -52,9 +52,9 @@ BillboardComponent::BillboardComponent(GameObject*   owner,
     this->Init(m_bundlePath, m_texturePath);
 }
 
-BillboardComponent::BillboardComponent(const BillboardComponent& other)
-    : m_material(other.m_material), Syngine::IComponent(other.m_owner) {
-    this->m_owner       = other.m_owner;
+BillboardComponent::BillboardComponent(const BillboardComponent& other,
+                                       GameObject* owner)
+    : m_material(other.m_material), Syngine::IComponent(owner, other.m_isEnabled) {
     this->size          = other.size;
     this->m_mode        = other.m_mode;
     this->m_texturePath = other.m_texturePath;
@@ -72,7 +72,6 @@ BillboardComponent::operator=(const BillboardComponent& other) {
             bgfx::destroy(this->m_texture);
             this->m_texture = BGFX_INVALID_HANDLE;
         }
-        this->m_owner       = other.m_owner;
         this->size          = other.size;
         this->m_mode        = other.m_mode;
         this->m_texturePath = other.m_texturePath;

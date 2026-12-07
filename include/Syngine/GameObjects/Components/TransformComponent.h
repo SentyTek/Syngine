@@ -62,13 +62,14 @@ class TransformComponent : public Syngine::IComponent {
     /// @since v0.0.1
     TransformComponent(GameObject* owner);
 
-    TransformComponent(const TransformComponent& other);
+    TransformComponent(const TransformComponent& other, GameObject* owner);
+    TransformComponent(const TransformComponent& other) = delete;
     TransformComponent& operator=(const TransformComponent& other);
 
     /// @brief Clone the TransformComponent
     /// @return A unique pointer to the cloned TransformComponent
-    std::unique_ptr<IComponent> Clone() const override {
-        return std::make_unique<TransformComponent>(*this);
+    std::unique_ptr<IComponent> Clone(GameObject* owner) const override {
+        return std::make_unique<TransformComponent>(*this, owner);
     }
 
     /// @brief Serializes the TransformComponent to a data node

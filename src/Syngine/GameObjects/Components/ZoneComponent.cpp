@@ -31,8 +31,8 @@ ZoneComponent::ZoneComponent(GameObject*          owner,
     Init(shape, pos, size, oneShot);
 }
 
-ZoneComponent::ZoneComponent(const ZoneComponent& other)
-    : IComponent(other.m_owner) {
+ZoneComponent::ZoneComponent(const ZoneComponent& other, GameObject* owner)
+    : IComponent(owner, other.m_isEnabled) {
     m_pos              = other.m_pos;
     m_size             = other.m_size;
     m_rot              = other.m_rot;
@@ -41,7 +41,6 @@ ZoneComponent::ZoneComponent(const ZoneComponent& other)
     m_oneShot          = other.m_oneShot;
     m_triggeredObjects = other.m_triggeredObjects;
     m_tags             = other.m_tags;
-    m_owner            = other.m_owner;
 }
 
 ZoneComponent& ZoneComponent::operator=(const ZoneComponent& other) {
@@ -54,7 +53,6 @@ ZoneComponent& ZoneComponent::operator=(const ZoneComponent& other) {
         m_oneShot          = other.m_oneShot;
         m_triggeredObjects = other.m_triggeredObjects;
         m_tags             = other.m_tags;
-        m_owner            = other.m_owner;
     }
     return *this;
 }

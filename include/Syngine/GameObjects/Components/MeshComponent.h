@@ -68,7 +68,8 @@ class MeshComponent : public Syngine::IComponent {
                   const std::string& modelPath,
                   bool               loadTextures = true);
 
-    MeshComponent(const MeshComponent& other);
+    MeshComponent(const MeshComponent& other, GameObject* owner);
+    MeshComponent(const MeshComponent& other) = delete;
     MeshComponent& operator=(const MeshComponent& other);
 
     ~MeshComponent();
@@ -81,8 +82,8 @@ class MeshComponent : public Syngine::IComponent {
 
     /// @brief Clone the MeshComponent
     /// @return A unique pointer to the cloned MeshComponent
-    std::unique_ptr<IComponent> Clone() const override {
-        return std::make_unique<MeshComponent>(*this);
+    std::unique_ptr<IComponent> Clone(GameObject* owner) const override {
+        return std::make_unique<MeshComponent>(*this, owner);
     }
 
     /// @brief Serializes the MeshComponent to a data node

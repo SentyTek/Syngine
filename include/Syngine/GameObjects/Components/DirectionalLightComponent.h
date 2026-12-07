@@ -64,10 +64,11 @@ class DirectionalLightComponent : public IComponent {
 
     /// @brief Clone the component, used for copying components when duplicating
     /// GameObjects
+    /// @param owner The GameObject that will own the cloned component
     /// @return A unique pointer to a new instance of the component with the
     /// same state
-    virtual std::unique_ptr<IComponent> Clone() const override {
-        return std::make_unique<DirectionalLightComponent>(*this);
+    virtual std::unique_ptr<IComponent> Clone(GameObject* owner) const override {
+        return std::make_unique<DirectionalLightComponent>(*this, owner);
     }
 
     /// @brief Serialize the component to a data node for saving or networking
@@ -86,6 +87,11 @@ class DirectionalLightComponent : public IComponent {
                               const Math::Vec3& direction,
                               const Math::Vec3& color,
                               float             intensity);
+    DirectionalLightComponent(const DirectionalLightComponent& other,
+                              GameObject* owner);
+    DirectionalLightComponent(const DirectionalLightComponent& other) = delete;
+    DirectionalLightComponent&
+    operator=(const DirectionalLightComponent& other);
 
     /// @brief Set the light direction using Euler angles.
     /// @param direction Euler angles in radians: (pitch, yaw, roll).

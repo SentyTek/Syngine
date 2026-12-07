@@ -157,6 +157,57 @@ TEST_CASE("ECS copy construction clones components", "[ECS]") {
     engine.Update();
 }
 
+TEST_CASE("Component cloning uses the new owner during construction", "[ECS]") {
+    SYN_STARTENGINE
+
+    auto& original = GameObjectRegistry::CreateGameObject("Original");
+    auto& target   = GameObjectRegistry::CreateGameObject("Target");
+    auto* camera   = original.AddComponent<CameraComponent>();
+    REQUIRE(camera != nullptr);
+    original.gizmo = "original";
+    target.gizmo   = "target";
+    camera->SetEnabled(false);
+
+    auto clone = camera->Clone(&target);
+
+    REQUIRE(clone->GetOwner() == &target);
+    REQUIRE_FALSE(clone->IsEnabled());
+    REQUIRE(original.gizmo == "original");
+    REQUIRE(target.gizmo == "g_camera_render");
+
+    GameObjectRegistry::RemoveGameObject(&original);
+    GameObjectRegistry::RemoveGameObject(&target);
+    engine.Update();
+}
+
+TEST_CASE("Cloned rigidbodies use their new owner's transform", "[ECS][Physics]") {
+    SYN_STARTENGINE
+
+    auto& original = CreateRigidbodyObject(3.0f);
+    auto* source   = original.GetComponent<RigidbodyComponent>();
+    REQUIRE(source != nullptr);
+    REQUIRE_FALSE(source->_GetBodyID().IsInvalid());
+    const auto sourceBody = source->_GetBodyID();
+
+    auto& target = GameObjectRegistry::CreateGameObject("Target");
+    auto* transform = target.AddComponent<TransformComponent>();
+    REQUIRE(transform != nullptr);
+    transform->SetPosition(Vector3(10.0f, 0.0f, 0.0f));
+
+    auto clone = source->Clone(&target);
+    auto* body = static_cast<RigidbodyComponent*>(clone.get());
+    REQUIRE(body->GetOwner() == &target);
+    REQUIRE_FALSE(body->_GetBodyID().IsInvalid());
+    REQUIRE(body->_GetBodyID() != sourceBody);
+    REQUIRE_THAT(body->GetMass(), WithinAbs(3.0f, FLOAT_MARGIN));
+
+    clone.reset();
+    REQUIRE(source->_GetBodyID() == sourceBody);
+    GameObjectRegistry::RemoveGameObject(&target);
+    GameObjectRegistry::RemoveGameObject(&original);
+    engine.Update();
+}
+
 // Tests adding and removing tags from GameObjects, as well as setting the
 // active state, and ensuring that the tags and active state are reflected
 // correctly in the GameObject's properties

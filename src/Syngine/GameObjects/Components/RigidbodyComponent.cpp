@@ -78,18 +78,10 @@ RigidbodyComponent::RigidbodyComponent(GameObject*                  owner,
     this->Init(params);
 }
 
-RigidbodyComponent::RigidbodyComponent(const RigidbodyComponent& other)
-    : IComponent(other.m_owner) {
-    if (!Core::IsPhysicsEnabled()) return;
-
-    this->m_physicsManager  = other.m_physicsManager;
-    this->m_transform       = other.m_transform;
-    this->m_bodyID          = other.m_bodyID;
-    this->m_mass            = other.m_mass;
-    this->m_friction        = other.m_friction;
-    this->m_restitution     = other.m_restitution;
-    this->m_shape           = other.m_shape;
-    this->m_shapeParameters = other.m_shapeParameters;
+RigidbodyComponent::RigidbodyComponent(const RigidbodyComponent& other,
+                                       GameObject* owner)
+    : RigidbodyComponent(owner, other.m_currentParams) {
+    m_isEnabled = other.m_isEnabled;
 }
 
 RigidbodyComponent&
@@ -97,15 +89,16 @@ RigidbodyComponent::operator=(const RigidbodyComponent& other) {
     if (!Core::IsPhysicsEnabled()) return *this;
 
     if (this != &other) {
-        this->m_owner           = other.m_owner;
         this->m_physicsManager  = other.m_physicsManager;
-        this->m_transform       = other.m_transform;
-        this->m_bodyID          = other.m_bodyID;
         this->m_mass            = other.m_mass;
         this->m_friction        = other.m_friction;
         this->m_restitution     = other.m_restitution;
         this->m_shape           = other.m_shape;
         this->m_shapeParameters = other.m_shapeParameters;
+        this->m_pendingParams   = other.m_currentParams;
+        this->m_currentParams   = other.m_currentParams;
+
+        this->Init(other.m_currentParams);
     }
     return *this;
 }

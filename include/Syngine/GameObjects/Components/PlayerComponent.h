@@ -61,8 +61,9 @@ class PlayerComponent : public Syngine::IComponent {
     /// @internal
     PlayerComponent(GameObject* owner, Syngine::CameraComponent* camera);
 
-    // No assignment operator because the copy is bad enough
-    PlayerComponent(const PlayerComponent& other);
+    PlayerComponent(const PlayerComponent& other, GameObject* owner);
+    PlayerComponent(const PlayerComponent& other) = delete;
+    PlayerComponent& operator=(const PlayerComponent& other) = delete;
 
     ~PlayerComponent();
 
@@ -74,8 +75,8 @@ class PlayerComponent : public Syngine::IComponent {
 
     /// @brief Clone the PlayerComponent
     /// @return A unique pointer to the cloned PlayerComponent
-    std::unique_ptr<IComponent> Clone() const override {
-        return std::make_unique<PlayerComponent>(*this);
+    std::unique_ptr<IComponent> Clone(GameObject* owner) const override {
+        return std::make_unique<PlayerComponent>(*this, owner);
     }
 
     /// @brief Serializes the PlayerComponent to a data node

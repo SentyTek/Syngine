@@ -27,8 +27,9 @@ TransformComponent::TransformComponent(GameObject* owner) : IComponent(owner) {
     m_scale    = Vector3(1.0f);
 }
 
-TransformComponent::TransformComponent(const TransformComponent& other)
-    : IComponent(other.m_owner) {
+TransformComponent::TransformComponent(const TransformComponent& other,
+                                       GameObject* owner)
+    : IComponent(owner, other.m_isEnabled) {
     this->m_position = other.m_position;
     this->m_rotation = other.m_rotation;
     this->m_scale    = other.m_scale;
@@ -37,7 +38,6 @@ TransformComponent::TransformComponent(const TransformComponent& other)
 TransformComponent&
 TransformComponent::operator=(const TransformComponent& other) {
     if (this != &other) {
-        this->m_owner    = other.m_owner;
         this->m_position = other.m_position;
         this->m_rotation = other.m_rotation;
         this->m_scale    = other.m_scale;

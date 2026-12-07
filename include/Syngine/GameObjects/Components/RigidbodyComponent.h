@@ -100,7 +100,8 @@ class RigidbodyComponent : public Syngine::IComponent {
     /// @since v0.0.1
     RigidbodyComponent(GameObject* owner, Syngine::RigidbodyParameters params);
 
-    RigidbodyComponent(const RigidbodyComponent& other);
+    RigidbodyComponent(const RigidbodyComponent& other, GameObject* owner);
+    RigidbodyComponent(const RigidbodyComponent& other) = delete;
     RigidbodyComponent& operator=(const RigidbodyComponent& other);
 
     ~RigidbodyComponent();
@@ -113,8 +114,8 @@ class RigidbodyComponent : public Syngine::IComponent {
 
     /// @brief Clone the RigidbodyComponent
     /// @return A unique pointer to the cloned RigidbodyComponent
-    std::unique_ptr<IComponent> Clone() const override {
-        return std::make_unique<RigidbodyComponent>(*this);
+    std::unique_ptr<IComponent> Clone(GameObject* owner) const override {
+        return std::make_unique<RigidbodyComponent>(*this, owner);
     }
 
     /// @brief Serializes the RigidbodyComponent to a data node

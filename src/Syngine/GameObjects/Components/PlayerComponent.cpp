@@ -50,19 +50,19 @@ PlayerComponent::PlayerComponent(GameObject*               owner,
     if (Core::IsPhysicsEnabled() && camera) this->Init(camera);
 }
 
-// I don't like this.
-// I do not like it one bit.
-// I do not like it, Sam-I-Am.
-PlayerComponent::PlayerComponent(const PlayerComponent& other)
-    : IComponent(other.m_owner) {
-    if (!Core::IsPhysicsEnabled()) return;
-
-    this->m_camera          = other.m_camera;
-    this->m_cameraOwnerId   = other.m_cameraOwnerId;
-    this->m_window          = other.m_window;
-    this->m_physicsManager  = other.m_physicsManager;
-    this->m_transform       = other.m_transform;
-    this->m_character       = nullptr; // Character should not be copied
+PlayerComponent::PlayerComponent(const PlayerComponent& other,
+                                 GameObject* owner)
+    : IComponent(owner, other.m_isEnabled) {
+    const bool cameraOnOwner =
+        other.m_owner && other.m_cameraOwnerId == other.m_owner->GetID();
+    this->m_cameraOwnerId = cameraOnOwner && owner
+                                ? owner->GetID()
+                                : other.m_cameraOwnerId;
+    this->m_camera = cameraOnOwner
+                         ? (owner ? owner->GetComponent<CameraComponent>() : nullptr)
+                         : other.m_camera;
+    this->m_transform       = owner ? owner->GetComponent<TransformComponent>()
+                                    : nullptr;
     this->m_playerState     = other.m_playerState;
     this->m_prevPlayerState = other.m_prevPlayerState;
     this->m_simulate        = other.m_simulate;
@@ -83,6 +83,8 @@ PlayerComponent::PlayerComponent(const PlayerComponent& other)
     this->enableSprinting = other.enableSprinting;
     this->enableCrouching = other.enableCrouching;
     this->enableSliding   = other.enableSliding;
+    this->enableMovement  = other.enableMovement;
+    this->enableJumping   = other.enableJumping;
     this->standHeight     = other.standHeight;
     this->crouchHeight    = other.crouchHeight;
     this->playerRadius    = other.playerRadius;
@@ -95,30 +97,8 @@ PlayerComponent::PlayerComponent(const PlayerComponent& other)
     this->slideDecay      = other.slideDecay;
     this->slideSpeedMult  = other.slideSpeedMult;
 
-    // Re-initialize the character
-    if (this->m_transform) {
-        JPH::Ref<JPH::CharacterSettings> settings =
-            new JPH::CharacterSettings();
-        settings->mMaxSlopeAngle = bx::kPi / 4.0f;  // 45 degrees
-        settings->mLayer = Syngine::Layers::MOVING; // Set to the moving layer
-        settings->mShape = new JPH::CapsuleShape(
-            standHeight / 2, playerRadius); // Half height and radius
-        settings->mFriction = 0.45f;
-        settings->mMass     = 80.0f;
-
-        Vector3    pos = m_transform->GetPosition();
-        JPH::RVec3 initialPosition(
-            pos.x(), pos.y() + CapsuleCenterOffset(standHeight), pos.z());
-        this->m_character =
-            new JPH::Character(settings,
-                               initialPosition,
-                               JPH::Quat::sIdentity(),
-                               0,
-                               &this->m_physicsManager->_GetPhysicsSystem());
-        this->m_character->AddToPhysicsSystem(JPH::EActivation::Activate);
-        this->m_camera->SetPosition(
-            Math::Vector3(pos.x(), pos.y() + m_eyeHeight, pos.z()));
-    }
+    if (Core::IsPhysicsEnabled() && m_transform && m_camera)
+        Init(m_camera);
 }
 
 Serializer::DataNode PlayerComponent::Serialize() const {

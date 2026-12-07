@@ -43,9 +43,12 @@ CameraComponent::CameraComponent(GameObject* owner)
     }
 }
 
-CameraComponent::CameraComponent(const CameraComponent& other)
-    : Syngine::IComponent(other.m_owner) {
+CameraComponent::CameraComponent(const CameraComponent& other,
+                                 GameObject* owner)
+    : Syngine::IComponent(owner, other.m_isEnabled) {
     this->camera = other.camera;
+    this->syncToTransform = other.syncToTransform;
+    this->isMainCamera = other.isMainCamera;
 
     if (this->m_owner) {
         this->m_owner->gizmo =
@@ -55,7 +58,6 @@ CameraComponent::CameraComponent(const CameraComponent& other)
 
 CameraComponent& CameraComponent::operator=(const CameraComponent& other) {
     if (this != &other) {
-        IComponent::m_owner = other.m_owner;
         this->camera        = other.camera;
 
         if (this->m_owner) {
