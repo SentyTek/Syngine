@@ -12,8 +12,12 @@
 #include <Syngine/Utils/UUID.h>
 #include <Syngine/Core/Core.h>
 #include <Syngine/Utils/FsUtils.h>
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_iostream.h>
 
 #include <string_view>
+#include <filesystem>
+#include <memory>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -25,6 +29,11 @@
 namespace Syngine {
 namespace {
 using Node = Serializer::DataNode;
+
+std::string _PathText(const std::filesystem::path& path) {
+    const auto text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
 
 void _WriteScene(scl::xml::XmlDocument& doc, const Node& node) {
     auto uuidElem = doc.new_elem("uuid");
@@ -140,8 +149,7 @@ bool Serializer::Scene::SaveToFile(const std::string&   path,
             return false;
         }
 
-        if (!scene.gameObjects || !scene.gameObjects.IsArray() ||
-            scene.gameObjects.Size() == 0) {
+        if (!scene.gameObjects.IsArray()) {
             Logger::Error("Scene gameObjects array invalid");
             return false;
         }
@@ -151,8 +159,10 @@ bool Serializer::Scene::SaveToFile(const std::string&   path,
         std::string programName = Core::Get()
                                       ? Core::Get()->m_context->config.gameName
                                       : "UnknownGame";
-        std::string adp        = (_GetAppDataPath(programName) / path).string();
-        scl::path   outputPath = adp.c_str();
+        std::string adp = _PathText(_GetAppDataPath(programName) /
+                                    std::filesystem::u8path(path));
+        const std::string tempPath =
+            adp + "." + GenerateUUID().ToString() + ".tmp";
         scl::xml::XmlDocument doc;
 
         // Base of the file is Scene root with attributes for version and name.
@@ -165,15 +175,25 @@ bool Serializer::Scene::SaveToFile(const std::string&   path,
 
         _WriteScene(doc, scene.Serialize());
 
-        scl::stream file;
-        file.open(outputPath, scl::OpenMode::RWTRUNC);
-        doc.print(file);
-        file.close();
+        scl::stream output;
+        const auto result = doc.print(output);
+        if (result.code != scl::xml::OK) {
+            Logger::Error("Failed to serialize scene: " + adp);
+            return false;
+        }
+        if (!SDL_SaveFile(tempPath.c_str(), output.data(),
+                          static_cast<size_t>(output.tell())) ||
+            !SDL_RenamePath(tempPath.c_str(), adp.c_str())) {
+            const std::string error = SDL_GetError();
+            SDL_RemovePath(tempPath.c_str());
+            Logger::Error("Failed to write scene: " + adp + ": " + error);
+            return false;
+        }
         Logger::LogF(LogLevel::INFO,
                      true,
                      "Saved scene \"%s\" to %s",
                      scene.name.c_str(),
-                     outputPath.cstr());
+                     adp.c_str());
 
     } catch (const std::exception& e) {
         Logger::Error("Failed to save scene '" + path + "': " + e.what());
@@ -185,18 +205,25 @@ bool Serializer::Scene::SaveToFile(const std::string&   path,
 Serializer::Scene Serializer::Scene::LoadFromFile(const std::string& path,
                                                   const std::string& bundle) {
     try {
-        scl::stream stream;
-        if (bundle.empty()) {
-            scl::path appdataPath(
-                (_GetAppDataPath(Core::Get()->m_context->config.gameName) /
-                 path)
-                    .string());
-            stream.open(appdataPath, scl::OpenMode::READ);
-        } else {
-            stream = Serializer::_ReadFromBundle(bundle, path);
-        }
         scl::string sceneData;
-        stream >> sceneData;
+        if (bundle.empty()) {
+            const auto appdataPath = _PathText(
+                _GetAppDataPath(Core::Get()->m_context->config.gameName) /
+                std::filesystem::u8path(path));
+            size_t size = 0;
+            std::unique_ptr<void, decltype(&SDL_free)> contents(
+                SDL_LoadFile(appdataPath.c_str(), &size), SDL_free);
+            if (!contents) {
+                Logger::Error("Failed to read scene '" + path + "': " +
+                              SDL_GetError());
+                return {};
+            }
+            sceneData = scl::string(static_cast<const char*>(contents.get()))
+                            .copy();
+        } else {
+            auto stream = Serializer::_ReadFromBundle(bundle, path);
+            stream >> sceneData;
+        }
 
         scl::xml::XmlDocument document;
         if (!document.load_string(sceneData)) {
@@ -238,6 +265,7 @@ Serializer::Scene::_FromSceneInstance(const SceneInstance& sceneInstance) {
     scene.uuid = sceneInstance.GetUUID();
     scene.persistent = sceneInstance.IsPersistent();
     scene.isValid    = true;
+    scene.gameObjects.Set(Serializer::DataNode::NodeArray{});
     // TODO: Implement scene settings retrieval from SceneInstance
 
     for (const auto& id : sceneInstance.GetGameObjects()) {

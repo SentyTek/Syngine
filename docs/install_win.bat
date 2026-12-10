@@ -1,8 +1,12 @@
 @echo off
 setlocal enabledelayedexpansion
 
-set /p PROJECT_NAME="Enter name of the project (no spaces): "
-set /p INIT_GIT="Initialize a git repository? (Y/N): "
+rem Usage: install_win.bat [ProjectName] [Y|N]
+rem Arguments that are provided skip the matching prompt.
+set "PROJECT_NAME=%~1"
+set "INIT_GIT=%~2"
+if "%PROJECT_NAME%"=="" set /p PROJECT_NAME="Enter name of the project (no spaces): "
+if "%INIT_GIT%"=="" set /p INIT_GIT="Initialize a git repository? (Y/N): "
 echo Creating new Syngine project: %PROJECT_NAME%. This may take a few moments...
 
 cd ..\..\

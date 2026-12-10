@@ -1,8 +1,16 @@
 #!/bin/sh
-echo "Enter name of the project (no spaces): "
-read PROJECT_NAME
-echo "Initialize a git repository? (Y/N): "
-read INIT_GIT
+# Usage: install_unix.sh [ProjectName] [Y|N]
+# Arguments that are provided skip the matching prompt.
+PROJECT_NAME="$1"
+INIT_GIT="$2"
+if [ -z "$PROJECT_NAME" ]; then
+    echo "Enter name of the project (no spaces): "
+    read PROJECT_NAME
+fi
+if [ -z "$INIT_GIT" ]; then
+    echo "Initialize a git repository? (Y/N): "
+    read INIT_GIT
+fi
 echo "Creating new Syngine project '$PROJECT_NAME'. This may take a few moments..."
 
 cd ../../

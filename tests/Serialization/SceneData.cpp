@@ -164,7 +164,7 @@ TEST_CASE("Invalid scene data is rejected without changing its destination",
     REQUIRE_FALSE(scene.isValid);
 }
 
-TEST_CASE("Scene save replaces a file without losing it on validation errors",
+TEST_CASE("Empty scenes can replace an existing scene",
           "[Serializer][Scene]") {
     SYN_STARTENGINE;
     GameObjectRegistry::Clear();
@@ -179,15 +179,36 @@ TEST_CASE("Scene save replaces a file without losing it on validation errors",
                        GenerateUUID().ToString() + ".xml");
     REQUIRE(Serializer::Scene::SaveToFile(path.string(), original));
 
-    SceneInstance invalid("empty");
-    REQUIRE_FALSE(Serializer::Scene::SaveToFile(path.string(), invalid));
+    SceneInstance empty("empty");
+    REQUIRE(Serializer::Scene::SaveToFile(path.string(), empty));
 
     const auto loaded = Serializer::Scene::LoadFromFile(path.string());
     REQUIRE(loaded.isValid);
-    REQUIRE(loaded.name == "first");
+    REQUIRE(loaded.name == "empty");
     REQUIRE_FALSE(loaded.persistent);
+    REQUIRE(loaded.gameObjects.IsArray());
+    REQUIRE(loaded.gameObjects.Size() == 0);
 
     GameObjectRegistry::Clear();
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("Scene files support Unicode paths", "[Serializer][Scene]") {
+    SYN_STARTENGINE;
+    SceneInstance scene("empty");
+    const auto path = std::filesystem::temp_directory_path() /
+                      std::filesystem::u8path(
+                          std::string("syngine-scene-\xc3\xa9-") +
+                          GenerateUUID().ToString() + ".xml");
+    const auto encoded = path.u8string();
+    const std::string text(encoded.begin(), encoded.end());
+
+    REQUIRE(Serializer::Scene::SaveToFile(text, scene));
+    const auto loaded = Serializer::Scene::LoadFromFile(text);
+    REQUIRE(loaded.isValid);
+    REQUIRE(loaded.gameObjects.IsArray());
+    REQUIRE(loaded.gameObjects.Size() == 0);
+
     std::filesystem::remove(path);
 }
 

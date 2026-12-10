@@ -152,6 +152,13 @@ class SceneInstance {
     /// @param id The UUID of the game object to add.
     /// @since v0.0.3
     void AddGameObject(const UUID& id) { m_gameObjects.push_back(id); }
+
+    /// @brief Replace the root objects owned by this scene.
+    /// @param objects Runtime IDs of the scene's root objects.
+    /// @since v0.0.3
+    void SetGameObjects(std::vector<Syngine::UUID> objects) {
+        m_gameObjects = std::move(objects);
+    }
 };
 
 class SceneManager {
