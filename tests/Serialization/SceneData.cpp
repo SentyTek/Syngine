@@ -143,7 +143,8 @@ TEST_CASE("Scene data round trips typed nested values", "[Serializer][Scene]") {
     REQUIRE(restored->name == "One <two>");
     REQUIRE_FALSE(restored->IsActive());
     REQUIRE(restored->HasTag("tag & value"));
-    const auto* restoredTransform = restored->GetComponent<TransformComponent>();
+    const auto* restoredTransform =
+        restored->GetComponent<TransformComponent>();
     REQUIRE(restoredTransform != nullptr);
     REQUIRE(restoredTransform->GetPosition().x() == 1.25f);
     REQUIRE(restoredTransform->GetPosition().y() == 2.5f);
@@ -164,8 +165,7 @@ TEST_CASE("Invalid scene data is rejected without changing its destination",
     REQUIRE_FALSE(scene.isValid);
 }
 
-TEST_CASE("Empty scenes can replace an existing scene",
-          "[Serializer][Scene]") {
+TEST_CASE("Empty scenes can replace an existing scene", "[Serializer][Scene]") {
     SYN_STARTENGINE;
     GameObjectRegistry::Clear();
 
@@ -174,9 +174,9 @@ TEST_CASE("Empty scenes can replace an existing scene",
     SceneInstance original("first");
     original.AddGameObject(object);
 
-    const auto path = std::filesystem::temp_directory_path() /
-                      ("syngine-scene-replace-" +
-                       GenerateUUID().ToString() + ".xml");
+    const auto path =
+        std::filesystem::temp_directory_path() /
+        ("syngine-scene-replace-" + GenerateUUID().ToString() + ".xml");
     REQUIRE(Serializer::Scene::SaveToFile(path.string(), original));
 
     SceneInstance empty("empty");
@@ -196,11 +196,11 @@ TEST_CASE("Empty scenes can replace an existing scene",
 TEST_CASE("Scene files support Unicode paths", "[Serializer][Scene]") {
     SYN_STARTENGINE;
     SceneInstance scene("empty");
-    const auto path = std::filesystem::temp_directory_path() /
-                      std::filesystem::u8path(
-                          std::string("syngine-scene-\xc3\xa9-") +
-                          GenerateUUID().ToString() + ".xml");
-    const auto encoded = path.u8string();
+    const auto    path =
+        std::filesystem::temp_directory_path() /
+        std::filesystem::path(std::string("syngine-scene-\xc3\xa9-") +
+                              GenerateUUID().ToString() + ".xml");
+    const auto        encoded = path.u8string();
     const std::string text(encoded.begin(), encoded.end());
 
     REQUIRE(Serializer::Scene::SaveToFile(text, scene));
@@ -227,9 +227,9 @@ TEST_CASE("Scene save round trips nested GameObjects", "[Serializer][Scene]") {
     SceneInstance scene("hierarchy");
     scene.AddGameObject(parent);
 
-    const auto path = std::filesystem::temp_directory_path() /
-                      ("syngine-scene-hierarchy-" +
-                       GenerateUUID().ToString() + ".xml");
+    const auto path =
+        std::filesystem::temp_directory_path() /
+        ("syngine-scene-hierarchy-" + GenerateUUID().ToString() + ".xml");
     REQUIRE(Serializer::Scene::SaveToFile(path.string(), scene));
 
     const auto data = Serializer::Scene::LoadFromFile(path.string());

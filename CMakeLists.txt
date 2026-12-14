@@ -115,6 +115,8 @@ set_default_option(SDL_STATIC ON "Build SDL as a static library")
 set_default_option(SDL_AUDIO_DISABLED ON "Disable SDL audio subsystem")
 set_default_option(SDL_SENSOR_DISABLED OFF "Disable SDL sensor subsystem")
 set_default_option(SDL_LOADSO_DISABLED ON "Disable SDL dynamic loading subsystem")
+set_default_option(SDLTTF_VENDORED ON "Use the vendored version of SDL TTF instead of the system version")
+set_default_option(SDLTTF_SAMPLES OFF "Disable building SDL TTF samples")
 
 # Assimp Options
 set_default_option(BUILD_SHARED_LIBS OFF "Build Assimp as a shared library")
@@ -226,6 +228,14 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(directxmath)
 target_link_libraries(Syngine PUBLIC DirectXMath)
 
+FetchContent_Declare(
+    SDL3_ttf
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL_ttf.git
+    GIT_TAG release-3.2.2
+)
+FetchContent_MakeAvailable(SDL3_ttf)
+target_link_libraries(Syngine PUBLIC SDL3_ttf::SDL3_ttf)
+
 if (MSVC AND TARGET Jolt)
     target_compile_options(Jolt PRIVATE /wd4865 /WX-) # Disable "the underlying type of ... will change when '/Zc:enumTypes' is specified on the command line" warning and don't treat as error
 endif()
@@ -240,6 +250,11 @@ set_target_properties(bimg PROPERTIES FOLDER "ThirdParty/bgfx")
 set_target_properties(assimp PROPERTIES FOLDER "ThirdParty/assimp")
 set_target_properties(Jolt PROPERTIES FOLDER "ThirdParty/JoltPhysics")
 set_target_properties(lua PROPERTIES FOLDER "ThirdParty/sol2")
+set_target_properties(SDL3_ttf-static PROPERTIES FOLDER "ThirdParty/SDL")
+set_target_properties(freetype PROPERTIES FOLDER "ThirdParty/SDL")
+set_target_properties(harfbuzz PROPERTIES FOLDER "ThirdParty/SDL")
+set_target_properties(plutosvg PROPERTIES FOLDER "ThirdParty/SDL")
+set_target_properties(plutovg PROPERTIES FOLDER "ThirdParty/SDL")
 if(MSVC) # these are windows only targets (i dont know man)
     set_target_properties(zlibstatic PROPERTIES FOLDER "ThirdParty/assimp")
     set_target_properties(UpdateAssimpLibsDebugSymbolsAndDLLs PROPERTIES FOLDER "Engine") # this sucks

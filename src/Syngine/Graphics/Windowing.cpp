@@ -21,6 +21,7 @@ bool        Window::m_shouldClose    = false;
 int         Window::m_windowMode     = 0; // Default to bordered window
 SDL_Window* Window::m_window         = nullptr;
 bool        Window::m_minimized      = false;
+bool        Window::m_rememberWindowSize = true;
 
 Window::Window(const EngineConfig& config) {
     m_title = config.gameName;
@@ -101,6 +102,14 @@ void Window::_SetContextCreated(bool enabled) noexcept {
     m_contextCreated = enabled;
 }
 SDL_Window* Window::_GetSDLWindow() noexcept { return m_window; }
+void Window::_GetConfiguredWindowSize(int& width, int& height) noexcept {
+    width  = Core::_GetConfig()->windowWidth;
+    height = Core::_GetConfig()->windowHeight;
+}
+
+void Window::_SetRememberWindowSize(bool enabled) noexcept {
+    m_rememberWindowSize = enabled;
+}
 
 int Window::GetWidth() const noexcept {
     if (m_window) {

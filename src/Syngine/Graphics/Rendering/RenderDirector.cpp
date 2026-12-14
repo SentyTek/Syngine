@@ -662,10 +662,12 @@ bool RenderDirector::_SetResolution(int width, int height) {
 
     m_buffers.ForEachTexture([](auto& tex) { tex = BGFX_INVALID_HANDLE; });
 
-    Renderer::height                        = height;
-    Renderer::width                         = width;
-    Serializer::m_coreSettings.video.width  = width;
-    Serializer::m_coreSettings.video.height = height;
+    Renderer::height = height;
+    Renderer::width  = width;
+    if (Window::m_rememberWindowSize) {
+        Serializer::m_coreSettings.video.width  = width;
+        Serializer::m_coreSettings.video.height = height;
+    }
 
     bgfx::reset(uint32_t(width),
                 uint32_t(height),

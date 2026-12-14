@@ -29,8 +29,10 @@ namespace Syngine::UI::Debug {
 class ImGui_ImplBgfx {
     static Syngine::Shader* m_shader; // Non-owning; owned by ShaderManager
     bgfx::VertexLayout      m_layout;
-    bgfx::TextureHandle     m_font         = BGFX_INVALID_HANDLE;
     ImGuiContext*           m_imguiContext = nullptr;
+
+    static void UpdateTexture(ImTextureData* texture);
+    static void DestroyTexture(ImTextureData* texture);
 
   public:
     void Init();
@@ -44,14 +46,16 @@ class ImGui_ImplBgfx {
     bool WantCaptureMouse();
     bool WantCaptureKeyboard();
 
+    // ImGui treats ID 0 as invalid but bgfx handle 0 is valid, so IDs are
+    // offset by one.
     [[nodiscard]] static inline ImTextureID
     ToImGui(bgfx::TextureHandle texture) {
-        return static_cast<ImTextureID>(texture.idx);
+        return static_cast<ImTextureID>(texture.idx) + 1;
     };
 
     [[nodiscard]] static inline bgfx::TextureHandle
     ToBGFX(ImTextureID texture) {
-        return bgfx::TextureHandle{ static_cast<uint16_t>(texture) };
+        return bgfx::TextureHandle{ static_cast<uint16_t>(texture - 1) };
     };
 
     static bgfx::TextureHandle LoadTex(const std::string& bundlePath,

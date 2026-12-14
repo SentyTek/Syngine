@@ -127,6 +127,21 @@ class Window {
     /// @internal
     static SDL_Window* _GetSDLWindow() noexcept;
 
+    /// @brief Gets the window dimensions loaded from the engine settings.
+    /// @param width Receives the configured width.
+    /// @param height Receives the configured height.
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    /// @internal
+    static void _GetConfiguredWindowSize(int& width, int& height) noexcept;
+
+    /// @brief Controls whether renderer resizes update saved window dimensions.
+    /// @param enabled True to remember window dimensions.
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    /// @internal
+    static void _SetRememberWindowSize(bool enabled) noexcept;
+
     /// @brief Checks if the window is currently minimized.
     /// @return True if the window is minimized, false otherwise.
     /// @threadsafety not-safe
@@ -140,9 +155,11 @@ class Window {
     static int         m_windowMode;
     static SDL_Window* m_window;
     static bool        m_minimized;
+    static bool        m_rememberWindowSize;
 
     static void _SetMinimized(bool minimized) noexcept;
     friend class Core;
+    friend class RenderDirector;
 };
 
 } // namespace Syngine

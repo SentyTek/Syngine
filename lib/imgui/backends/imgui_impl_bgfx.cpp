@@ -38,9 +38,7 @@ void ImGui_ImplBgfx::Init() {
 
     ImGui_ImplSDL3_InitForOther(Syngine::Window::_GetSDLWindow());
 
-    unsigned char* pixels;
-    int            width, height;
-    io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
 
     // bgfx stuff
     ShaderManager::LoadShader(
@@ -52,21 +50,67 @@ void ImGui_ImplBgfx::Init() {
         .end();
 
     m_shader = ShaderManager::Get("debug_ui").get();
+}
 
-    m_font = bgfx::createTexture2D(static_cast<uint16_t>(width),
-                                   static_cast<uint16_t>(height),
-                                   false,
-                                   1,
-                                   bgfx::TextureFormat::RGBA8,
-                                   BGFX_TEXTURE_NONE,
-                                   bgfx::copy(pixels, width * height * 4));
-    io.Fonts->SetTexID(ToImGui(m_font));
+void ImGui_ImplBgfx::DestroyTexture(ImTextureData* texture) {
+    const bgfx::TextureHandle handle = ToBGFX(texture->GetTexID());
+    if (bgfx::isValid(handle)) bgfx::destroy(handle);
+    texture->SetTexID(ImTextureID_Invalid);
+    texture->SetStatus(ImTextureStatus_Destroyed);
+}
+
+void ImGui_ImplBgfx::UpdateTexture(ImTextureData* texture) {
+    const bgfx::TextureFormat::Enum format =
+        texture->Format == ImTextureFormat_Alpha8 ? bgfx::TextureFormat::A8
+                                                  : bgfx::TextureFormat::RGBA8;
+    const uint32_t bpp = texture->BytesPerPixel;
+
+    if (texture->Status == ImTextureStatus_WantCreate) {
+        // Textures created with initial data are immutable in bgfx, so create
+        // empty and upload the pixels, letting later updates go through.
+        const bgfx::TextureHandle handle =
+            bgfx::createTexture2D(static_cast<uint16_t>(texture->Width),
+                                  static_cast<uint16_t>(texture->Height),
+                                  false,
+                                  1,
+                                  format,
+                                  BGFX_TEXTURE_NONE,
+                                  nullptr);
+        bgfx::updateTexture2D(
+            handle,
+            0,
+            0,
+            0,
+            0,
+            static_cast<uint16_t>(texture->Width),
+            static_cast<uint16_t>(texture->Height),
+            bgfx::copy(texture->GetPixels(), texture->GetSizeInBytes()));
+        texture->SetTexID(ToImGui(handle));
+        texture->SetStatus(ImTextureStatus_OK);
+    } else if (texture->Status == ImTextureStatus_WantUpdates) {
+        const bgfx::TextureHandle handle = ToBGFX(texture->GetTexID());
+        for (const ImTextureRect& rect : texture->Updates) {
+            const bgfx::Memory* memory = bgfx::alloc(rect.w * rect.h * bpp);
+            for (int row = 0; row < rect.h; ++row) {
+                memcpy(memory->data + row * rect.w * bpp,
+                       texture->GetPixelsAt(rect.x, rect.y + row),
+                       rect.w * bpp);
+            }
+            bgfx::updateTexture2D(
+                handle, 0, 0, rect.x, rect.y, rect.w, rect.h, memory);
+        }
+        texture->SetStatus(ImTextureStatus_OK);
+    } else if (texture->Status == ImTextureStatus_WantDestroy &&
+               texture->UnusedFrames > 0) {
+        DestroyTexture(texture);
+    }
 }
 
 void ImGui_ImplBgfx::Shutdown() {
-    if (bgfx::isValid(m_font)) {
-        bgfx::destroy(m_font);
-        m_font = BGFX_INVALID_HANDLE;
+    if (m_imguiContext) {
+        for (ImTextureData* texture : ImGui::GetPlatformIO().Textures) {
+            if (texture->RefCount == 1) DestroyTexture(texture);
+        }
     }
     if (m_shader) ShaderManager::UnloadShader(m_shader->id);
     m_shader = nullptr;
@@ -93,6 +137,13 @@ void ImGui_ImplBgfx::Render(ViewID viewID) {
 
     ImDrawData* drawData = ImGui::GetDrawData();
 
+    // Texture requests (font atlas growth, etc.) must be honored even on
+    // frames with nothing to draw.
+    if (drawData && drawData->Textures) {
+        for (ImTextureData* texture : *drawData->Textures) {
+            if (texture->Status != ImTextureStatus_OK) UpdateTexture(texture);
+        }
+    }
     // bgfx errors when rendering 0 vertices, so we early out here.
     if (!drawData || drawData->TotalVtxCount == 0) {
         return;
@@ -182,7 +233,7 @@ void ImGui_ImplBgfx::Render(ViewID viewID) {
             bgfx::setTexture(0,
                              m_shader->m_textureParams[0].handle,
                              tex,
-                             BGFX_SAMPLER_MAG_POINT);
+                             BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_MIN_POINT);
             bgfx::setState(state);
             bgfx::submit(viewID, m_shader->GetProgram());
         }
