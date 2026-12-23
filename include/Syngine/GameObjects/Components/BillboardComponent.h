@@ -55,6 +55,8 @@ class BillboardComponent : public Syngine::IComponent {
     bgfx::TextureHandle     _GetTexture() const { return this->m_texture; }
     MaterialInstance&       _GetMaterial() { return this->m_material; }
     const MaterialInstance& _GetMaterial() const { return this->m_material; }
+    bool                    _SetTexture(const std::string& bundlePath,
+                                        const std::string& texturePath);
 
     friend class RenderDirector; // RenderDirector needs access to private
                                  // members for rendering
@@ -168,6 +170,13 @@ class BillboardComponent : public Syngine::IComponent {
     /// @brief Get the texture path of the billboard
     /// @return std::string The path to the texture file
     std::string GetTexturePath() const { return this->m_texturePath; }
+
+    /// @brief Replace the billboard texture with a file on disk.
+    /// @param texturePath Path to the image file.
+    /// @return True if the image was loaded.
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    bool SetTextureFromFile(const std::string& texturePath);
 
     /// @brief Get this billboard's mutable material instance.
     MaterialInstance&       GetMaterialInstance() { return m_material; }

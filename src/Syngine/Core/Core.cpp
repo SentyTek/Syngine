@@ -738,9 +738,16 @@ void Core::_ReloadChangedAssets() {
         MeshComponent* mc = go->GetComponent<MeshComponent>();
         if (!mc) continue;
         ModelData& mesh = mc->modelData;
-        if (!mesh.valid || mc->m_bundlePath.empty()) continue;
-        if (mesh.lastWriteTime != std::filesystem::last_write_time(
-                                      _ResolveOSPath(mc->m_bundlePath))) {
+        if (!mesh.valid || mc->m_modelPath.empty()) continue;
+        const auto      source = mc->m_bundlePath.empty()
+                                     ? mc->m_modelPath
+                                     : _ResolveOSPath(mc->m_bundlePath);
+        std::error_code ec;
+        const auto      time = std::filesystem::last_write_time(source, ec);
+        if (ec) {
+            Logger::Error("Cannot check mesh source " + source + ": " +
+                          ec.message());
+        } else if (mesh.lastWriteTime != time) {
             mc->ReloadMesh();
         }
     }
@@ -800,18 +807,7 @@ void Core::_HandleKeyEvent(const SDL_Event& event) {
             break;
         }
         case SDLK_F5: {
-            // Reload changed assets
-            for (auto& go : GameObjectRegistry::GetGameObjectsWithComponent(
-                     SYN_COMPONENT_MESH)) {
-                MeshComponent* mc = go->GetComponent<MeshComponent>();
-                if (!mc) continue;
-                ModelData& mesh = mc->modelData;
-                if (!mesh.valid) continue;
-                if (mesh.lastWriteTime !=
-                    std::filesystem::last_write_time(mc->m_bundlePath)) {
-                    mc->ReloadMesh();
-                }
-            }
+            _ReloadChangedAssets();
             break;
         }
         case SDLK_F6: {

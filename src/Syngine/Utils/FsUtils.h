@@ -6,10 +6,11 @@
 // │ Licensed under the MIT License       │
 // ╰──────────────────────────────────────╯
 #pragma once
+#include "Syngine/Core/Logger.h"
 
 #include <filesystem>
 #include <string>
-#include "Syngine/Core/Logger.h"
+#include <miniscl.hpp>
 
 #include "SDL3/SDL_filesystem.h"
 
@@ -130,5 +131,21 @@ static inline std::string _MakeRelativeToRoot(std::string path) {
 /// @return True if the file exists, false otherwise
 /// @since v0.0.1
 bool _FileExists(const char* path);
+
+/// @brief Open a file at the given path with the specified mode
+/// @param path The relative path to the file to open
+/// @param mode The mode to open the file with (e.g., read, write)
+/// @param binary Whether to open the file in binary mode
+/// @return An scl::stream representing the opened file
+/// @since v0.0.3
+scl::stream
+_OpenFile(std::string path, scl::OpenMode mode, bool binary = false);
+
+/// @brief Read a binary file into an in-memory stream.
+/// @param path Path to the file.
+/// @param output Empty stream receiving the file contents.
+/// @return True if the entire nonempty file was read.
+/// @since v0.0.3
+bool _ReadFileToMemory(const std::string& path, scl::stream& output);
 
 } // namespace Syngine

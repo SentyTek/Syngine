@@ -13,6 +13,8 @@
 #include <Syngine/Utils/Serializer.h>
 
 #include <bgfx/bgfx.h>
+#include <charconv>
+#include <limits>
 #include <memory>
 #include <miniscl.hpp>
 
@@ -32,10 +34,16 @@ int ShaderManager::nextId = 0; // Unique ID for the next shader to be loaded
 std::vector<ShaderManager::_UniformMeta>
 ShaderManager::_parseShaderMetadata(scl::pack::Packager& packager,
                                     const std::string&   shaderName) {
-    scl::xml::XmlDocument doc;
-    scl::stream           xmlStream =
+    scl::stream xmlStream =
         Serializer::_ReadFromBundle("", "meta.xml", packager);
-    if (xmlStream.size() == 0) {
+    return _parseShaderMetadata(xmlStream, shaderName);
+}
+
+std::vector<ShaderManager::_UniformMeta>
+ShaderManager::_parseShaderMetadata(scl::stream&       xmlStream,
+                                    const std::string& shaderName) {
+    scl::xml::XmlDocument doc;
+    if (!xmlStream.is_open() && xmlStream.size() == 0) {
         Syngine::Logger::Error(
             "ParseShaderMetadata: failed to get meta.xml from bundle");
         return {};
@@ -74,14 +82,16 @@ ShaderManager::_parseShaderMetadata(scl::pack::Packager& packager,
     /* clang-format on */
 
     auto versionAttr = doc.find_attr("Version");
-    if (!versionAttr || versionAttr->data() != SYNINT_SHADER_METADATA_VERSION) {
+    if (!versionAttr || !versionAttr->data() ||
+        versionAttr->data() != SYNINT_SHADER_METADATA_VERSION) {
         Syngine::Logger::LogF(
             Syngine::LogLevel::ERR,
             true,
             "ParseShaderMetadata: meta.xml version mismatch in bundle. "
             "Expected %s, got %s. Is the bundle malformed or outdated?",
             SYNINT_SHADER_METADATA_VERSION,
-            versionAttr ? versionAttr->data().cstr() : "none");
+            versionAttr && versionAttr->data() ? versionAttr->data().cstr()
+                                               : "none");
         return {};
     }
 
@@ -89,7 +99,7 @@ ShaderManager::_parseShaderMetadata(scl::pack::Packager& packager,
     scl::xml::XmlElem* shaderElem = nullptr;
     for (auto* child : doc.find_children("Shader")) {
         auto nameAttr = child->find_attr("name");
-        if (nameAttr && nameAttr->data() == shaderName) {
+        if (nameAttr && nameAttr->data() && nameAttr->data() == shaderName) {
             shaderElem = child;
             break;
         }
@@ -284,6 +294,38 @@ ShaderManager::_parseShaderMetadata(scl::pack::Packager& packager,
 
     return requestedBindings;
 }
+
+#ifdef SYN_IS_EDITOR
+bool ShaderManager::LoadMaterialMetadataForEditor(
+    const std::string&      metadataPath,
+    const std::string&      shaderName,
+    ShaderMaterialMetadata& metadata) {
+    scl::stream stream;
+    if (!stream.open(scl::path(metadataPath), scl::OpenMode::READ)) {
+        Logger::Error("Could not open shader metadata: " + metadataPath);
+        return false;
+    }
+    const auto bindings = _parseShaderMetadata(stream, shaderName);
+    if (bindings.empty()) return false;
+
+    ShaderMaterialMetadata result;
+    for (const auto& binding : bindings) {
+        if (binding.stage == _UniformStage::MATERIAL) {
+            result.parameters.push_back({ binding.name,
+                                          binding.type,
+                                          binding.num,
+                                          BGFX_INVALID_HANDLE,
+                                          {} });
+        } else if (binding.stage == _UniformStage::SAMPLER &&
+                   binding.src == "none") {
+            result.textures.push_back(
+                { binding.name, binding.texStage, BGFX_INVALID_HANDLE });
+        }
+    }
+    metadata = std::move(result);
+    return true;
+}
+#endif
 
 bool ShaderManager::_resolveBindings(
     std::vector<ShaderManager::_UniformMeta>& requestedBindings) {
@@ -831,6 +873,16 @@ std::unique_ptr<Shader>& ShaderManager::Get(const std::string& shaderName) {
                           "GetShader: shader '%s' not found",
                           shaderName.c_str());
     return EmptyShader();
+}
+
+const std::unique_ptr<Shader>*
+ShaderManager::GetIfReady(const std::string& shaderName) {
+    for (const auto& shader : m_loadedShaders) {
+        if (shader && shader->shaderName == shaderName)
+            return shader->isValid && !shader->isWaitingOnWorker ? &shader
+                                                                 : nullptr;
+    }
+    return nullptr;
 }
 
 bool ShaderManager::UnloadAllShaders() {

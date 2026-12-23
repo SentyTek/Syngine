@@ -99,7 +99,8 @@ struct ModelData {
     uint32_t deferredTextureUploadCursor = 0;
 
     // Metadata
-    int  id; //* Unique ID for the mesh (for hot reloading and editor purposes)
+    int id =
+        0; //* Unique ID for the mesh (for hot reloading and editor purposes)
     bool valid = false; //* Whether the mesh data is valid and can be rendered
     std::filesystem::file_time_type
         lastWriteTime; //* Last write time of the mesh file (for hot reloading)

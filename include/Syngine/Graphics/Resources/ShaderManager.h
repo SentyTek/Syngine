@@ -56,6 +56,17 @@ struct TextureParameterDesc {
                                 // this texture parameter
 };
 
+#ifdef SYN_IS_EDITOR
+/// @brief Material-facing shader metadata without GPU resources
+/// @section ShaderManager
+/// @internal
+/// @since v0.0.3
+struct ShaderMaterialMetadata {
+    std::vector<MaterialParameterDesc> parameters;
+    std::vector<TextureParameterDesc>  textures;
+};
+#endif
+
 /// @brief Class representing a shader program and its associated metadata
 /// @section ShaderManager
 /// @since v0.0.2
@@ -117,6 +128,7 @@ class Shader {
     friend class ShaderManager;
     friend class RenderDirector;
     friend class Material;
+    friend struct MaterialSerializationTest;
     friend class ::Syngine::UI::Debug::ImGui_ImplBgfx;
 
   public:
@@ -130,6 +142,28 @@ class Shader {
 
     ViewID              GetViewID() const { return m_viewId; }
     bgfx::ProgramHandle GetProgram() const { return m_program; }
+
+    /// @brief Get the material parameters declared by this shader
+    /// @return Read-only material parameter descriptions
+    /// @threadsafety read-only
+    /// @since v0.0.3
+    const std::vector<MaterialParameterDesc>& GetMaterialParameters() const {
+        return m_materialParams;
+    }
+
+#ifdef SYN_IS_EDITOR
+    const std::string& GetNameForEditor() const { return shaderName; }
+
+    /// @brief Get the texture slots declared by this shader.
+    /// @return Read-only texture slot descriptions.
+    /// @threadsafety read-only
+    /// @internal
+    /// @since v0.0.3
+    const std::vector<TextureParameterDesc>&
+    GetTextureParametersForEditor() const {
+        return m_textureParams;
+    }
+#endif
 };
 
 /// @brief Class to manage shaders and their associated metadata
@@ -167,6 +201,9 @@ class ShaderManager {
     static std::vector<_UniformMeta>
     _parseShaderMetadata(scl::pack::Packager& packager,
                          const std::string&   shaderName);
+
+    static std::vector<_UniformMeta>
+    _parseShaderMetadata(scl::stream& xmlStream, const std::string& shaderName);
 
     static bool _resolveBindings(std::vector<_UniformMeta>& requestedBindings);
 
@@ -214,8 +251,23 @@ class ShaderManager {
     static int nextId; // Unique ID for the next shader to be loaded
 
     friend class RenderDirector;
+    friend struct MaterialSerializationTest;
 
   public:
+#ifdef SYN_IS_EDITOR
+    /// @brief Read material metadata from an imported shader metadata file
+    /// @param metadataPath Path to the generated meta.xml
+    /// @param shaderName Name of the shader in the metadata
+    /// @param metadata Receives material parameters and textures on success
+    /// @return true if the shader metadata was read successfully
+    /// @threadsafety not-safe
+    /// @internal
+    /// @since v0.0.3
+    static bool LoadMaterialMetadataForEditor(const std::string& metadataPath,
+                                              const std::string& shaderName,
+                                              ShaderMaterialMetadata& metadata);
+#endif
+
     /// @brief Load a shader from a bundle and return its ID
     /// @param bundlePath Path to the bundle containing the shader
     /// @param shaderName Name of the shader to load
@@ -278,6 +330,15 @@ class ShaderManager {
     /// @threadsafety read-only
     /// @since v0.0.2
     static std::unique_ptr<Shader>& Get(const std::string& shaderName);
+
+    /// @brief Find a loaded, ready shader without waiting for asynchronous work
+    /// @param shaderName Name of the shader to retrieve
+    /// @return Pointer to the manager's owning pointer, or nullptr if
+    /// unavailable
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    static const std::unique_ptr<Shader>*
+    GetIfReady(const std::string& shaderName);
 
     inline static std::unique_ptr<Shader>& EmptyShader() {
         static std::unique_ptr<Shader> emptyShader = std::make_unique<Shader>();

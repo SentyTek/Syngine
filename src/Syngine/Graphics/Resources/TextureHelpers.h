@@ -29,14 +29,14 @@ struct DecodedTextureData {
 /// @param name Name of the texture for debugging purposes
 /// @return A bgfx::TextureHandle representing the loaded texture
 bgfx::TextureHandle
-LoadTextureFromMemory(const uint8_t* data, size_t size, const char* name);
+LoadTextureFromMemory(const void* data, size_t size, const char* name);
 
 /// @brief Decodes texture bytes into RGBA8 and packs mip levels.
 /// @param data Pointer to encoded texture data in memory
 /// @param size Size of encoded texture data in bytes
 /// @param out Decoded output data including packed mip payload
 /// @return true if decoding succeeded, false otherwise
-bool DecodeTextureFromMemory(const uint8_t*      data,
+bool DecodeTextureFromMemory(const void*         data,
                              size_t              size,
                              DecodedTextureData& out);
 

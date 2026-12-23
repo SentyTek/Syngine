@@ -1000,19 +1000,23 @@ RenderDirector::_CollectRenderPackets(CameraComponent* camera) {
                 break;
             }
 
-            std::construct_at(
-                &fPackets[fPacketCount++],
-                meshData.vbh,
-                meshData.ibh,
-                modelMtx,
-                mirrored,
-                subMesh.indexStart,
-                subMesh.indexCount,
-                0,
-                &meshData.materials[subMesh.materialIndex],
-                meshData.materials[subMesh.materialIndex].GetShader(),
-                go,
-                true);
+            MaterialInstance* material =
+                &meshData.materials[subMesh.materialIndex];
+            if (submeshIdx <= UINT8_MAX)
+                material = meshComp->GetMaterialInstance(
+                    static_cast<uint8_t>(submeshIdx));
+            std::construct_at(&fPackets[fPacketCount++],
+                              meshData.vbh,
+                              meshData.ibh,
+                              modelMtx,
+                              mirrored,
+                              subMesh.indexStart,
+                              subMesh.indexCount,
+                              0,
+                              material,
+                              material->GetShader(),
+                              go,
+                              true);
         }
     }
 

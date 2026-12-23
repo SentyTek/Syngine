@@ -18,6 +18,7 @@
 #include <vector>
 #include <cstdint>
 #include <cstddef>
+#include <functional>
 
 #include "../../lib/miniscl.hpp"
 
@@ -340,7 +341,7 @@ class Serializer {
         /// @since v0.0.3
         void Deserialize(const DataNode& node);
 
-        /// @brief Writes scene data to a versioned, typed XML file.
+        /// @brief Writes scene data to a versioned .scene file in XML format.
         /// @param path The destination filesystem path.
         /// @param sceneInstance The scene data to save.
         /// @return True on success, false if validation or writing fails.
@@ -351,7 +352,18 @@ class Serializer {
         static bool SaveToFile(const std::string&   path,
                                const SceneInstance& sceneInstance);
 
-        /// @brief Reads scene data from a versioned, typed XML file.
+#ifdef SYN_IS_EDITOR
+        /// @brief Save a scene with additional editor-only XML metadata.
+        /// @return True on success.
+        /// @threadsafety not-safe
+        /// @internal
+        /// @since v0.0.3
+        static bool SaveToFileForEditor(
+            const std::string&                                 path,
+            const SceneInstance&                               sceneInstance,
+            const std::function<void(scl::xml::XmlDocument&)>& addMetadata);
+#endif
+        /// @brief Reads scene data from a versioned .scene file in XML format.
         /// @param sceneName The name of the scene to load.
         /// @param bundle Optional. The path to the bundle file, relative to the
         /// game's asset directory.
@@ -366,6 +378,15 @@ class Serializer {
       private:
         static const Scene
         _FromSceneInstance(const SceneInstance& sceneInstance);
+#ifdef SYN_IS_EDITOR
+        static bool _SaveToFile(
+            const std::string&                                 path,
+            const SceneInstance&                               sceneInstance,
+            const std::function<void(scl::xml::XmlDocument&)>& addMetadata);
+#else
+        static bool _SaveToFile(const std::string&   path,
+                                const SceneInstance& sceneInstance);
+#endif
     };
 
     /// @brief Represents a complete game save file

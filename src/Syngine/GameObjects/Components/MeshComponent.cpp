@@ -16,6 +16,7 @@
 #include <Syngine/GameObjects/Components/MeshComponent.h>
 #include <Syngine/GameObjects/GameObject.h>
 #include <Syngine/Utils/Serializer.h>
+#include <Syngine/Utils/FsUtils.h>
 
 #include "bgfx/bgfx.h"
 #include <SDL3/SDL.h>
@@ -26,8 +27,64 @@
 #include <cfloat>
 #include <string>
 #include <cstdint>
+#include <charconv>
 
 namespace Syngine {
+
+namespace {
+using MaterialValues =
+    std::vector<std::pair<std::string, std::array<std::byte, 64>>>;
+
+bool ReadBundledXml(const std::string&     bundle,
+                    const std::string&     file,
+                    scl::xml::XmlDocument& document) {
+    scl::pack::Packager pack;
+    auto stream = Serializer::_ReadFromBundle(bundle, file, pack);
+    if (stream.size() == 0) return false;
+    scl::string xml;
+    stream >> xml;
+    return document.load_string(xml);
+}
+
+bool ReadMaterialValues(scl::xml::XmlDocument& document,
+                        MaterialValues&        values) {
+    const auto sections = document.find_children("Parameters");
+    if (sections.size() != 1) return false;
+
+    for (const auto* parameter : sections.front()->children()) {
+        const auto* name  = parameter->find_attribute("name");
+        const auto* value = parameter->find_attribute("value");
+        if (parameter->tag() != "Parameter" || !name || !name->data() ||
+            !value || !value->data()) {
+            return false;
+        }
+
+        const std::string         text = value->data().cstr();
+        std::array<std::byte, 64> bytes{};
+        if (text.size() != bytes.size() * 2) return false;
+
+        for (size_t i = 0; i < bytes.size(); ++i) {
+            unsigned int byte   = 0;
+            const char*  begin  = text.data() + i * 2;
+            const auto   result = std::from_chars(begin, begin + 2, byte, 16);
+            if (result.ec != std::errc{} || result.ptr != begin + 2) {
+                return false;
+            }
+            bytes[i] = static_cast<std::byte>(byte);
+        }
+
+        const std::string key = name->data().cstr();
+        if (std::any_of(values.begin(), values.end(), [&](const auto& entry) {
+                return entry.first == key;
+            })) {
+            return false;
+        }
+
+        values.emplace_back(key, bytes);
+    }
+    return true;
+}
+} // namespace
 
 // This constructor does nothing. It is used for creating an empty MeshComponent
 // that can be initialized later.
@@ -63,24 +120,24 @@ MeshComponent::MeshComponent(GameObject*        owner,
 
 MeshComponent::MeshComponent(const MeshComponent& other, GameObject* owner)
     : IComponent(owner, other.m_isEnabled) {
-    this->modelData       = Syngine::ModelData();
-    this->modelData.valid = false;
-    this->m_loadTextures  = other.m_loadTextures;
-    this->m_bundlePath    = other.m_bundlePath;
-    this->m_modelPath     = other.m_modelPath;
-    this->receiveShadows  = other.receiveShadows;
-    this->castShadows     = other.castShadows;
-    this->receiveSunLight = other.receiveSunLight;
+    this->modelData               = Syngine::ModelData();
+    this->modelData.valid         = false;
+    this->m_loadTextures          = other.m_loadTextures;
+    this->m_bundlePath            = other.m_bundlePath;
+    this->m_modelPath             = other.m_modelPath;
+    this->receiveShadows          = other.receiveShadows;
+    this->castShadows             = other.castShadows;
+    this->receiveSunLight         = other.receiveSunLight;
     this->m_objectUVScaleOverride = other.m_objectUVScaleOverride;
-    this->bakeNodeTransforms = other.bakeNodeTransforms;
+    this->bakeNodeTransforms      = other.bakeNodeTransforms;
     this->Init(this->m_bundlePath, this->m_modelPath, this->m_loadTextures);
 }
 
 MeshComponent& MeshComponent::operator=(const MeshComponent& other) {
     if (this != &other) {
-        this->modelData     = other.modelData;
-        this->m_bundlePath  = other.m_bundlePath;
-        this->m_modelPath   = other.m_modelPath;
+        this->modelData    = other.modelData;
+        this->m_bundlePath = other.m_bundlePath;
+        this->m_modelPath  = other.m_modelPath;
     }
     return *this;
 }
@@ -96,21 +153,26 @@ Syngine::ComponentTypeID MeshComponent::GetComponentType() {
 
 Serializer::DataNode MeshComponent::Serialize() const {
     Serializer::DataNode node;
-    node / "type"   = static_cast<Syngine::ComponentTypeID>(SYN_COMPONENT_MESH);
-    node / "bundle" = m_bundlePath;
-    node / "path"   = m_modelPath;
+    node / "type" = static_cast<Syngine::ComponentTypeID>(SYN_COMPONENT_MESH);
+    if (!m_bundlePath.empty())
+        node / "bundle" = m_bundlePath;
+    else if (!m_modelPath.empty())
+        node / "source" = std::string("file");
+    if (!m_modelPath.empty()) node / "path" = m_modelPath;
     node / "hasTextures"     = m_loadTextures;
     node / "receiveShadows"  = receiveShadows;
     node / "castShadows"     = castShadows;
     node / "receiveSunLight" = receiveSunLight;
-    // TODO: mats will need to be serialized at some point
     return node;
 }
 
 bool MeshComponent::Deserialize(const Serializer::DataNode& data) {
     const std::string path =
         data.Has("path") ? data["path"].As<std::string>() : "";
-    const std::string bundle = data.Has("bundle")
+    const bool fileSource =
+        data.Has("source") && data["source"].As<std::string>() == "file";
+    const std::string bundle = fileSource ? ""
+                               : data.Has("bundle")
                                    ? data["bundle"].As<std::string>()
                                    : "meshes/meshes.spk";
     const bool        textures =
@@ -122,8 +184,13 @@ bool MeshComponent::Deserialize(const Serializer::DataNode& data) {
             return false;
         }
         if (!path.empty()) {
+#ifdef SYN_IS_EDITOR
+            PreviousMeshSource previous{ m_bundlePath,
+                                         m_modelPath,
+                                         m_loadTextures };
+            m_previousSource = std::move(previous);
+#endif
             if (!LoadMesh(bundle, path, textures)) return false;
-            m_isReloadingMesh = true;
         } else {
             UnloadMesh();
         }
@@ -150,58 +217,70 @@ void MeshComponent::OnComponentRemoved(GameObject* owner,
 void MeshComponent::Init(const std::string& bundlePath,
                          const std::string& modelPath,
                          bool               loadTextures) {
-    if (!bundlePath.empty() && !modelPath.empty())
-        this->LoadMesh(bundlePath, modelPath, loadTextures);
+    if (!modelPath.empty()) this->LoadMesh(bundlePath, modelPath, loadTextures);
+}
+
+bool MeshComponent::LoadMeshFromFile(const std::string& modelPath,
+                                     bool               loadTextures) {
+    if (modelPath.empty()) {
+        Logger::Error("Cannot load an empty mesh path.");
+        return false;
+    }
+    auto data           = Serialize();
+    data["source"]      = std::string("file");
+    data["path"]        = modelPath;
+    data["hasTextures"] = loadTextures;
+    return Deserialize(data);
 }
 
 bool MeshComponent::LoadMesh(const std::string& bundlePath,
                              const std::string& modelPath,
                              bool               loadTextures) {
-    // Get the data stream from the bundle
-    std::string resolvedBundlePath =
-        Syngine::Internal::ResolvePath(bundlePath.c_str());
-    auto meshStream = std::make_shared<scl::stream>(
-        Serializer::_ReadFromBundle(resolvedBundlePath, modelPath));
+    if (m_isWaitingForMeshLoad) {
+        Logger::Error("Cannot update a mesh while it is loading");
+        return false;
+    }
+    const std::string sourcePath =
+        bundlePath.empty() ? modelPath
+                           : Internal::ResolvePath(bundlePath.c_str());
+    auto meshStream = std::make_shared<scl::stream>();
+    if (bundlePath.empty()) {
+        if (!_ReadFileToMemory(sourcePath, *meshStream)) return false;
+    } else {
+        *meshStream = Serializer::_ReadFromBundle(sourcePath, modelPath);
+    }
     if (meshStream->size() == 0) {
-        Syngine::Logger::LogF(
-            Syngine::LogLevel::ERR,
-            false,
-            "Failed to load mesh from bundle %s with model %s",
-            resolvedBundlePath.c_str(),
-            modelPath.c_str());
+        Syngine::Logger::LogF(Syngine::LogLevel::ERR,
+                              false,
+                              "Failed to load mesh from %s with model %s",
+                              sourcePath.c_str(),
+                              modelPath.c_str());
         return false; // Error loading mesh stream
     }
 
-    this->modelData       = ModelData(); // Reset model data before loading
-    this->modelData.valid = false; // Mark as invalid until loading is complete
-    this->m_loadTextures  = loadTextures;
-    this->m_isReloadingMesh      = false;
+    std::error_code ec;
+    const auto sourceTime = std::filesystem::last_write_time(sourcePath, ec);
+    if (ec) Logger::Warn("Cannot check mesh source timestamp: " + ec.message());
+    this->m_loadTextures         = loadTextures;
+    this->m_isReloadingMesh      = this->modelData.valid ||
+                                   bgfx::isValid(this->modelData.vbh) ||
+                                   bgfx::isValid(this->modelData.ibh);
     this->m_isWaitingForMeshLoad = true;
     this->m_aabbDirty            = true;
-    // Load the mesh data from the bundle
+    // Keep the stream alive until the worker has finished importing it.
     this->m_meshLoadJob =
         Jobs().DispatchWithResult([meshStream = std::move(meshStream),
                                    modelPath,
                                    loadTextures,
+                                   sourceTime,
                                    bake = this->bakeNodeTransforms]() mutable {
             ModelData    out;
             AssimpLoader loader;
             loader.bakeNodeTransforms = bake;
             loader._LoadModel(out, *meshStream, modelPath, loadTextures);
+            out.lastWriteTime = sourceTime;
             return out;
         });
-
-    // For hot reloading the bundle will update, not textures specifically.
-    try {
-        this->modelData.lastWriteTime =
-            std::filesystem::last_write_time(resolvedBundlePath);
-    } catch (const std::filesystem::filesystem_error& e) {
-        Syngine::Logger::LogF(Syngine::LogLevel::WARN,
-                              true,
-                              "Failed to get last write time for %s: %s",
-                              resolvedBundlePath.c_str(),
-                              e.what()); // e.what() lol what a name
-    }
 
     return true; // Success
 }
@@ -211,6 +290,22 @@ void MeshComponent::Update(float deltaTime) {
         if (m_meshLoadJob.IsComplete()) {
             m_isWaitingForMeshLoad = false;
             ModelData data         = m_meshLoadJob.Get();
+            if (data.vertices.empty() || data.indices.empty()) {
+                Logger::Error("Mesh loading failed: " + m_modelPath);
+#ifdef SYN_IS_EDITOR
+                if (m_previousSource) {
+                    m_bundlePath   = std::move(m_previousSource->bundle);
+                    m_modelPath    = std::move(m_previousSource->path);
+                    m_loadTextures = m_previousSource->loadTextures;
+                    m_previousSource.reset();
+                }
+#endif
+                m_isReloadingMesh = false;
+                return;
+            }
+#ifdef SYN_IS_EDITOR
+            m_previousSource.reset();
+#endif
             if (m_isReloadingMesh) {
                 UnloadMesh();
             }
@@ -225,9 +320,12 @@ void MeshComponent::Update(float deltaTime) {
                !this->modelData.indices.empty()) {
         AssimpLoader::CreateBGFXResources(this->modelData);
     }
+    if (modelData.valid) _ApplyBundledMaterials();
 }
 
 bool MeshComponent::UnloadMesh() {
+    m_submeshMaterials.clear();
+    for (auto& entry : m_bundledMaterials) entry.applied = false;
     // Unload the mesh data
     if (bgfx::isValid(this->modelData.vbh)) {
         bgfx::destroy(this->modelData.vbh);
@@ -247,47 +345,44 @@ bool MeshComponent::UnloadMesh() {
 bool MeshComponent::ReloadMesh() {
     if (m_isWaitingForMeshLoad) return false;
 
-    // Get the data stream from the bundle
-    std::string resolvedBundlePath =
-        Syngine::Internal::ResolvePath(this->m_bundlePath.c_str());
-    auto meshStream = std::make_shared<scl::stream>(
-        Serializer::_ReadFromBundle(resolvedBundlePath, this->m_modelPath));
+    const std::string sourcePath =
+        m_bundlePath.empty() ? m_modelPath
+                             : Internal::ResolvePath(m_bundlePath.c_str());
+    auto meshStream = std::make_shared<scl::stream>();
+    if (m_bundlePath.empty()) {
+        if (!_ReadFileToMemory(sourcePath, *meshStream)) return false;
+    } else {
+        *meshStream = Serializer::_ReadFromBundle(sourcePath, m_modelPath);
+    }
     if (meshStream->size() == 0) {
-        Syngine::Logger::LogF(
-            Syngine::LogLevel::ERR,
-            false,
-            "Failed to load mesh from bundle %s with model %s",
-            resolvedBundlePath.c_str(),
-            this->m_modelPath.c_str());
+        Syngine::Logger::LogF(Syngine::LogLevel::ERR,
+                              false,
+                              "Failed to load mesh from %s with model %s",
+                              sourcePath.c_str(),
+                              this->m_modelPath.c_str());
         return false; // Error loading mesh stream
     }
 
     const int         modelId      = this->modelData.id;
     const std::string modelPath    = this->m_modelPath;
     const bool        loadTextures = this->m_loadTextures;
-    this->m_isWaitingForMeshLoad   = true;
-    this->m_isReloadingMesh        = true;
+    std::error_code   ec;
+    const auto sourceTime = std::filesystem::last_write_time(sourcePath, ec);
+    if (ec) Logger::Warn("Cannot check mesh source timestamp: " + ec.message());
+    this->m_isWaitingForMeshLoad = true;
+    this->m_isReloadingMesh      = true;
     this->m_meshLoadJob = Jobs().DispatchWithResult([meshStream =
                                                          std::move(meshStream),
                                                      modelPath,
                                                      modelId,
-                                                     loadTextures]() mutable {
+                                                     loadTextures,
+                                                     sourceTime]() mutable {
         ModelData    out;
         AssimpLoader loader;
         loader._ReloadModel(out, *meshStream, modelPath, modelId, loadTextures);
+        out.lastWriteTime = sourceTime;
         return out;
     });
-
-    try {
-        this->modelData.lastWriteTime =
-            std::filesystem::last_write_time(resolvedBundlePath);
-    } catch (const std::filesystem::filesystem_error& e) {
-        Syngine::Logger::LogF(Syngine::LogLevel::WARN,
-                              true,
-                              "Failed to get last write time for %s: %s",
-                              this->m_modelPath.c_str(),
-                              e.what());
-    }
     return true; // Success
 }
 
@@ -338,12 +433,17 @@ bool MeshComponent::SetSubmeshMaterialIndex(uint8_t submeshIndex,
                               maxIndex);
         return false; // Error: material index out of bounds
     }
+    if (submeshIndex < m_submeshMaterials.size())
+        m_submeshMaterials[submeshIndex].reset();
     this->modelData.subMeshes[submeshIndex].materialIndex = materialIndex;
     return true; // Success
 }
 
 MaterialInstance* MeshComponent::GetMaterialInstance(uint8_t submeshIndex) {
     if (submeshIndex >= modelData.subMeshes.size()) return nullptr;
+    if (submeshIndex < m_submeshMaterials.size() &&
+        m_submeshMaterials[submeshIndex])
+        return &*m_submeshMaterials[submeshIndex];
     const uint8_t materialIndex =
         modelData.subMeshes[submeshIndex].materialIndex;
     if (materialIndex >= modelData.materials.size()) return nullptr;
@@ -353,11 +453,130 @@ MaterialInstance* MeshComponent::GetMaterialInstance(uint8_t submeshIndex) {
 const MaterialInstance*
 MeshComponent::GetMaterialInstance(uint8_t submeshIndex) const {
     if (submeshIndex >= modelData.subMeshes.size()) return nullptr;
+    if (submeshIndex < m_submeshMaterials.size() &&
+        m_submeshMaterials[submeshIndex])
+        return &*m_submeshMaterials[submeshIndex];
     const uint8_t materialIndex =
         modelData.subMeshes[submeshIndex].materialIndex;
     if (materialIndex >= modelData.materials.size()) return nullptr;
     return &modelData.materials[materialIndex];
 }
+
+void MeshComponent::QueueMaterialOverride(uint8_t     submeshIndex,
+                                          std::string bundle,
+                                          std::string file) {
+    m_bundledMaterials.push_back(
+        { submeshIndex, std::move(bundle), std::move(file), false });
+}
+
+void MeshComponent::_ApplyBundledMaterials() {
+    for (auto& entry : m_bundledMaterials) {
+        if (entry.applied) continue;
+        auto* current = GetMaterialInstance(entry.submesh);
+        if (!current) {
+            Logger::Error("Material override has an invalid submesh: " +
+                          entry.file);
+            entry.applied = true;
+            continue;
+        }
+        if (!current->GetShader() || !current->GetShader()->isValid) continue;
+
+        scl::xml::XmlDocument instance;
+        if (!ReadBundledXml(entry.bundle, entry.file, instance) ||
+            instance.tag() != "MaterialInstance" ||
+            !instance.find_attr("Version") ||
+            instance.find_attr("Version")->data() != "1.0" ||
+            !instance.find_attr("material") ||
+            !instance.find_attr("material")->data()) {
+            Logger::Error("Cannot load bundled material instance: " +
+                          entry.file);
+            entry.applied = true;
+            continue;
+        }
+
+        scl::xml::XmlDocument master;
+        const std::string     masterFile =
+            instance.find_attr("material")->data().cstr();
+        if (!ReadBundledXml(entry.bundle, masterFile, master) ||
+            master.tag() != "Material" || !master.find_attr("Version") ||
+            master.find_attr("Version")->data() != "1.0" ||
+            !master.find_attr("shader") ||
+            !master.find_attr("shader")->data()) {
+            Logger::Error("Cannot load bundled master material: " + masterFile);
+            entry.applied = true;
+            continue;
+        }
+
+        const auto* shader = ShaderManager::GetIfReady(
+            master.find_attr("shader")->data().cstr());
+        if (!shader || shader->get() != current->GetShader()) {
+            Logger::Error("Material shader does not match mesh: " + entry.file);
+            entry.applied = true;
+            continue;
+        }
+
+        MaterialValues base, overrides;
+        if (!ReadMaterialValues(master, base) ||
+            !ReadMaterialValues(instance, overrides)) {
+            Logger::Error("Invalid bundled material parameters: " + entry.file);
+            entry.applied = true;
+            continue;
+        }
+
+        bool valid = true;
+        for (const auto& desc : current->GetShader()->GetMaterialParameters()) {
+            if (std::none_of(base.begin(), base.end(), [&](const auto& value) {
+                    return value.first == desc.name;
+                }))
+                valid = false;
+        }
+
+        for (const auto& value : overrides) {
+            if (std::none_of(
+                    current->GetShader()->GetMaterialParameters().begin(),
+                    current->GetShader()->GetMaterialParameters().end(),
+                    [&](const auto& desc) { return desc.name == value.first; }))
+                valid = false;
+        }
+
+        if (!valid) {
+            Logger::Error("Material parameters do not match mesh: " +
+                          entry.file);
+            entry.applied = true;
+            continue;
+        }
+
+        MaterialInstance material = *current;
+        for (const auto& [name, value] : base)
+            material.Set(name, value.data(), value.size());
+        for (const auto& [name, value] : overrides)
+            material.Set(name, value.data(), value.size());
+
+        m_submeshMaterials.resize(modelData.subMeshes.size());
+        m_submeshMaterials[entry.submesh] = std::move(material);
+        entry.applied                     = true;
+    }
+}
+
+#ifdef SYN_IS_EDITOR
+bool MeshComponent::HasEditorMaterialInstance(uint8_t submeshIndex) const {
+    return submeshIndex < m_submeshMaterials.size() &&
+           m_submeshMaterials[submeshIndex].has_value();
+}
+
+MaterialInstance*
+MeshComponent::CreateEditorMaterialInstance(uint8_t submeshIndex) {
+    if (!modelData.valid || submeshIndex >= modelData.subMeshes.size())
+        return nullptr;
+    if (HasEditorMaterialInstance(submeshIndex))
+        return &*m_submeshMaterials[submeshIndex];
+    const auto materialIndex = modelData.subMeshes[submeshIndex].materialIndex;
+    if (materialIndex >= modelData.materials.size()) return nullptr;
+    m_submeshMaterials.resize(modelData.subMeshes.size());
+    m_submeshMaterials[submeshIndex] = modelData.materials[materialIndex];
+    return &*m_submeshMaterials[submeshIndex];
+}
+#endif
 
 float MeshComponent::GetObjectUVScaleOverride() const {
     return this->m_objectUVScaleOverride;
@@ -600,6 +819,8 @@ static Syngine::ComponentRegistrar s_meshRegistrar(
             } else if (key == "bundle") {
                 std::string svalue = std::string(value.cstr());
                 node / "bundle"    = svalue;
+            } else if (key == "source") {
+                node / "source" = std::string(value.cstr());
             } else if (key == "receiveShadows" || key == "castShadows" ||
                        key == "receiveSunLight") {
                 node[key.cstr()] = (value == "true");
@@ -613,7 +834,10 @@ static Syngine::ComponentRegistrar s_meshRegistrar(
         -> std::unique_ptr<Syngine::IComponent> {
         std::string path =
             data.Has("path") ? data["path"].As<std::string>() : "";
-        std::string bundlePath = data.Has("bundle")
+        const bool fileSource =
+            data.Has("source") && data["source"].As<std::string>() == "file";
+        std::string bundlePath = fileSource ? ""
+                                 : data.Has("bundle")
                                      ? data["bundle"].As<std::string>()
                                      : "meshes/meshes.spk";
         bool        hasTextures =
@@ -621,6 +845,17 @@ static Syngine::ComponentRegistrar s_meshRegistrar(
         auto meshComp = std::make_unique<MeshComponent>(
             owner, bundlePath, path, hasTextures);
         meshComp->Deserialize(data);
+        if (data.Has("materialOverrides") &&
+            data["materialOverrides"].IsArray()) {
+            const auto overrides =
+                data["materialOverrides"].As<Serializer::DataNode::NodeArray>();
+            for (const auto& entry : overrides) {
+                meshComp->QueueMaterialOverride(
+                    static_cast<uint8_t>(entry["submesh"].As<int>()),
+                    entry["bundle"].As<std::string>(),
+                    entry["file"].As<std::string>());
+            }
+        }
         return meshComp;
     },
 

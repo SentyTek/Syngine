@@ -10,17 +10,141 @@
 #include "../defines.h"
 
 #include <Syngine/GameObjects/Components/TransformComponent.h>
+#include <Syngine/GameObjects/Components/MeshComponent.h>
 #include <Syngine/GameObjects/Components/RigidbodyComponent.h>
 #include <Syngine/GameObjects/ComponentRegistry.h>
 #include <Syngine/GameObjects/GameObject.h>
+#include <Syngine/Graphics/Resources/MaterialManager.h>
 #include <Syngine/Scene/Scene.h>
 #include <Syngine/Utils/Serializer.h>
 #include <Syngine/Utils/UUID.h>
 
 #include <filesystem>
+#include <fstream>
 #include <unordered_set>
 
 using namespace Syngine;
+
+namespace Syngine {
+struct MaterialSerializationTest {
+    Material* loadedMaterial = nullptr;
+
+    MaterialSerializationTest() {
+        auto shader        = std::make_unique<Shader>();
+        shader->shaderName = "material_test_shader";
+        shader->isValid    = true;
+        MaterialParameterDesc parameter{};
+        parameter.name       = "u_test";
+        parameter.type       = UniformType::VEC4;
+        parameter.count      = 1;
+        const float values[] = { 1.0f, 2.0f, 3.0f, 4.0f };
+        std::memcpy(parameter.defaultStorage.data(), values, sizeof(values));
+        shader->m_materialParams.push_back(parameter);
+        shader->m_textureParams.push_back({ "s_test", 3, BGFX_INVALID_HANDLE });
+        ShaderManager::m_loadedShaders.push_back(std::move(shader));
+    }
+
+    void SetShaderReady(bool ready) {
+        ShaderManager::m_loadedShaders.back()->isValid = ready;
+    }
+
+    void InitializeMaterials() { MaterialManager::_CheckPendingMaterials(); }
+
+    ~MaterialSerializationTest() {
+        std::erase_if(MaterialManager::m_materials, [&](const auto& material) {
+            return material.get() == loadedMaterial;
+        });
+        ShaderManager::m_loadedShaders.pop_back();
+    }
+};
+} // namespace Syngine
+
+TEST_CASE("New materials include shader defaults and round trip",
+          "[Serializer][Material]") {
+    MaterialSerializationTest shader;
+    const std::string         name = "Metal & Glass";
+    scl::stream               output;
+    REQUIRE(MaterialManager::SerializeNewMaterial(
+        name, "material_test_shader", output));
+    REQUIRE_FALSE(MaterialManager::MaterialExists(name));
+
+    std::string           xml(static_cast<const char*>(output.data()),
+                              static_cast<size_t>(output.tell()));
+    scl::xml::XmlDocument document;
+    REQUIRE(document.load_string(xml));
+    REQUIRE(document.find_attr("name")->data() == name);
+    REQUIRE(document.find_attr("shader")->data() == "material_test_shader");
+    const auto parameters = document.find_children("Parameters");
+    REQUIRE(parameters.size() == 1);
+    const auto params = parameters.front()->find_children("Parameter");
+    REQUIRE(params.size() == 1);
+    REQUIRE(params.front()->find_attr("name")->data() == "u_test");
+    REQUIRE(params.front()->find_attr("value")->data().size() == 128);
+    const auto textures = document.find_children("Textures");
+    REQUIRE(textures.size() == 1);
+    const auto samplers = textures.front()->find_children("Texture");
+    REQUIRE(samplers.size() == 1);
+    REQUIRE(samplers.front()->find_attr("name")->data() == "s_test");
+    REQUIRE(samplers.front()->find_attr("stage")->data() == "3");
+    const auto flags = xml.find("samplerFlags=\"0\"");
+    REQUIRE(flags != std::string::npos);
+    xml.replace(flags, std::strlen("samplerFlags=\"0\""), "samplerFlags=\"7\"");
+
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("material-" + GenerateUUID().ToString() + ".mat");
+    struct RemoveFile {
+        std::filesystem::path path;
+        ~RemoveFile() {
+            std::error_code ec;
+            std::filesystem::remove(path, ec);
+        }
+    } cleanup{ path };
+    {
+        std::ofstream file(path, std::ios::binary);
+        REQUIRE(file.write(xml.data(), xml.size()));
+    }
+    auto& loaded          = MaterialManager::GetMaterialFromFile(path.string());
+    shader.loadedMaterial = &loaded;
+    const auto value = loaded.CreateInstance().Get<Math::Vector4>("u_test");
+    REQUIRE(value.x() == 1.0f);
+    REQUIRE(value.y() == 2.0f);
+    REQUIRE(value.z() == 3.0f);
+    REQUIRE(value.w() == 4.0f);
+
+#ifdef SYN_IS_EDITOR
+    scl::stream editorOutput;
+    REQUIRE(MaterialManager::SerializeMaterialForEditor(loaded, editorOutput));
+    const std::string editorXml(static_cast<const char*>(editorOutput.data()),
+                                static_cast<size_t>(editorOutput.tell()));
+    REQUIRE(editorXml.find('\0') == std::string::npos);
+    const auto endTag = editorXml.find("</Material>");
+    REQUIRE(endTag != std::string::npos);
+    REQUIRE(editorXml.find_first_not_of(" \t\r\n", endTag + 11) ==
+            std::string::npos);
+#endif
+
+    MaterialManager::SaveMaterialToFile(loaded, path.string());
+    scl::stream saved;
+    REQUIRE(saved.open(scl::path(path.string()), scl::OpenMode::READ));
+    scl::string savedXml;
+    saved >> savedXml;
+    scl::xml::XmlDocument restored;
+    REQUIRE(restored.load_string(savedXml));
+    const auto restoredTextures = restored.find_children("Textures");
+    REQUIRE(restoredTextures.size() == 1);
+    const auto restoredSamplers =
+        restoredTextures.front()->find_children("Texture");
+    REQUIRE(restoredSamplers.size() == 1);
+    REQUIRE(restoredSamplers.front()->find_attr("stage")->data() == "3");
+    REQUIRE(restoredSamplers.front()->find_attr("samplerFlags")->data() == "7");
+}
+
+TEST_CASE("New materials require a loaded shader", "[Serializer][Material]") {
+    scl::stream output;
+    REQUIRE_FALSE(MaterialManager::SerializeNewMaterial(
+        "Metal & Glass", "unloaded_shader", output));
+    REQUIRE(output.tell() == 0);
+}
 
 TEST_CASE("UUIDs are valid version 4 identifiers", "[UUID]") {
     std::unordered_set<std::string> values;
@@ -121,7 +245,7 @@ TEST_CASE("Scene data round trips typed nested values", "[Serializer][Scene]") {
     REQUIRE(inMemory.uuid == scene.GetUUID());
 
     const auto path = std::filesystem::temp_directory_path() /
-                      ("syngine-scene-" + GenerateUUID().ToString() + ".xml");
+                      ("syngine-scene-" + GenerateUUID().ToString() + ".scene");
     REQUIRE(Serializer::Scene::SaveToFile(path.string(), scene));
 
     const auto data = Serializer::Scene::LoadFromFile(path.string());
@@ -176,7 +300,7 @@ TEST_CASE("Empty scenes can replace an existing scene", "[Serializer][Scene]") {
 
     const auto path =
         std::filesystem::temp_directory_path() /
-        ("syngine-scene-replace-" + GenerateUUID().ToString() + ".xml");
+        ("syngine-scene-replace-" + GenerateUUID().ToString() + ".scene");
     REQUIRE(Serializer::Scene::SaveToFile(path.string(), original));
 
     SceneInstance empty("empty");
@@ -199,8 +323,8 @@ TEST_CASE("Scene files support Unicode paths", "[Serializer][Scene]") {
     const auto    path =
         std::filesystem::temp_directory_path() /
         std::filesystem::path(std::string("syngine-scene-\xc3\xa9-") +
-                              GenerateUUID().ToString() + ".xml");
-    const auto        encoded = path.u8string();
+                              GenerateUUID().ToString() + ".scene");
+    const auto        encoded = path.string();
     const std::string text(encoded.begin(), encoded.end());
 
     REQUIRE(Serializer::Scene::SaveToFile(text, scene));
@@ -223,13 +347,15 @@ TEST_CASE("Scene save round trips nested GameObjects", "[Serializer][Scene]") {
     parent.AddComponent<TransformComponent>();
     child.AddComponent<TransformComponent>();
     parent.AddChild(&child);
+    const auto parentPersistentID = parent.GetPersistentID();
+    const auto childPersistentID  = child.GetPersistentID();
 
     SceneInstance scene("hierarchy");
     scene.AddGameObject(parent);
 
     const auto path =
         std::filesystem::temp_directory_path() /
-        ("syngine-scene-hierarchy-" + GenerateUUID().ToString() + ".xml");
+        ("syngine-scene-hierarchy-" + GenerateUUID().ToString() + ".scene");
     REQUIRE(Serializer::Scene::SaveToFile(path.string(), scene));
 
     const auto data = Serializer::Scene::LoadFromFile(path.string());
@@ -239,8 +365,24 @@ TEST_CASE("Scene save round trips nested GameObjects", "[Serializer][Scene]") {
     const auto* restoredParent =
         loaded.GetGameObject(loaded.GetGameObjects()[0]);
     REQUIRE(restoredParent != nullptr);
+    REQUIRE(restoredParent->GetID() != parent.GetID());
+    REQUIRE(restoredParent->GetPersistentID() == parentPersistentID);
     REQUIRE(restoredParent->GetChildren().size() == 1);
     REQUIRE(restoredParent->GetChildren()[0]->name == "Child");
+    REQUIRE(restoredParent->GetChildren()[0]->GetPersistentID() ==
+            childPersistentID);
+
+    const_cast<GameObject*>(restoredParent)->name = "Edited Parent";
+    REQUIRE(Serializer::Scene::SaveToFile(path.string(), loaded));
+    const auto reloaded = Serializer::Scene::LoadFromFile(path.string());
+    REQUIRE(reloaded.isValid);
+    REQUIRE(reloaded.gameObjects.At(0)["name"].As<std::string>() ==
+            "Edited Parent");
+    REQUIRE(reloaded.gameObjects.At(0)["pID"].As<Syngine::UUID>() ==
+            parentPersistentID);
+    REQUIRE(reloaded.gameObjects.At(0)["children"]
+                .At(0)["pID"]
+                .As<Syngine::UUID>() == childPersistentID);
 
     GameObjectRegistry::Clear();
     std::filesystem::remove(path);

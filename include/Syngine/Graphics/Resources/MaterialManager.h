@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "Syngine/Core/JobSystem.h"
 #include <Syngine/Core/Logger.h>
 #include <Syngine/Graphics/Resources/UniformRegistry.h>
 #include <Syngine/Graphics/Resources/ShaderManager.h>
@@ -123,7 +124,15 @@ class Material {
     inline void _InitMaterialParameters() {
         if (m_parametersInitialized || !shader || !shader->isValid) return;
 
-        for (const auto& shaderParam : shader->m_materialParams) {
+        _InitMaterialParameters(shader->m_materialParams,
+                                shader->m_textureParams);
+    }
+
+    void _InitMaterialParameters(
+        const std::vector<MaterialParameterDesc>& parameters,
+        const std::vector<TextureParameterDesc>&  textures) {
+        if (m_parametersInitialized) return;
+        for (const auto& shaderParam : parameters) {
             MaterialParameter param;
             param.name = shaderParam.name;
             std::memcpy(param.storage.data(),
@@ -131,7 +140,7 @@ class Material {
                         sizeof(shaderParam.defaultStorage));
             m_parameters.push_back(param);
         }
-        for (const auto& shaderTexture : shader->m_textureParams) {
+        for (const auto& shaderTexture : textures) {
             m_textures.push_back({ shaderTexture.name,
                                    BGFX_INVALID_HANDLE,
                                    0,
@@ -146,6 +155,10 @@ class Material {
             initialization(*this);
         }
     };
+
+    void _Serialize(scl::xml::XmlDocument& doc) const;
+    void _Serialize(scl::xml::XmlDocument& doc,
+                    const std::string&     shaderName) const;
 
   public:
     const std::string name; //* Name of the material
@@ -306,6 +319,48 @@ class MaterialInstance {
     Shader* GetShader() const {
         return m_material ? m_material->shader.get() : nullptr;
     }
+
+#ifdef SYN_IS_EDITOR
+    /// @brief Read the effective parameter value, including instance overrides.
+    /// @param name Parameter name.
+    /// @param value Receives the complete parameter storage.
+    /// @return True if the parameter is initialized and exists.
+    /// @threadsafety not-safe
+    /// @internal
+    /// @since v0.0.3
+    bool GetParameterForEditor(const std::string&         name,
+                               std::array<std::byte, 64>& value) {
+        if (!m_material || !m_material->m_parametersInitialized) return false;
+        _SyncPendingOverrides();
+        const auto* param = _FindParameter(name);
+        if (!param) return false;
+        const size_t index =
+            static_cast<size_t>(param - m_material->m_parameters.data());
+        value = m_parameterOverrides[index]
+                    ? m_parameterOverrides[index]->storage
+                    : param->storage;
+        return true;
+    }
+
+    /// @brief Read the effective texture slot, including instance overrides.
+    /// @param name Texture slot name.
+    /// @param value Receives the texture slot.
+    /// @return True if the slot is initialized and exists.
+    /// @threadsafety not-safe
+    /// @internal
+    /// @since v0.0.3
+    bool GetTextureForEditor(const std::string& name, TextureParameter& value) {
+        if (!m_material || !m_material->m_parametersInitialized) return false;
+        _SyncPendingOverrides();
+        const auto* texture = _FindTexture(name);
+        if (!texture) return false;
+        const size_t index =
+            static_cast<size_t>(texture - m_material->m_textures.data());
+        value =
+            m_textureOverrides[index] ? *m_textureOverrides[index] : *texture;
+        return true;
+    }
+#endif
 
     /// @brief Set the value of a material parameter by name
     /// @param paramName Name of the material parameter
@@ -524,6 +579,7 @@ inline MaterialInstance Material::Clone() const { return CreateInstance(); }
 /// @section MaterialManager
 /// @since v0.0.2
 class MaterialManager {
+    friend struct MaterialSerializationTest;
     static std::vector<std::unique_ptr<Material>>
                      m_materials; //* Vector of all loaded materials;
     static Material& _DeserializeMaterial(scl::stream& xmlStream);
@@ -555,6 +611,54 @@ class MaterialManager {
     /// @since v0.0.2
     static Material& GetMaterialFromBundle(const std::string& bundlePath,
                                            const std::string& materialName);
+
+    /// @brief Save a material to disk as an asset (.mat file)
+    /// @param material Material to save
+    /// @param filePath Path to save the material to
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    static void SaveMaterialToFile(const Material&    material,
+                                   const std::string& filePath);
+
+    /// @brief Serialize a new material with the ready shader's default
+    /// parameters.
+    /// @param name Name of the material
+    /// @param shaderName Name of the shader
+    /// @param output Stream receiving the material XML
+    /// @return true if the shader is ready and serialization succeeded
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    static bool SerializeNewMaterial(const std::string& name,
+                                     const std::string& shaderName,
+                                     scl::stream&       output);
+
+#ifdef SYN_IS_EDITOR
+    /// @brief Serialize an initialized master material for editor use.
+    /// @param material Master material to serialize.
+    /// @param output Stream receiving the material XML.
+    /// @return True on success.
+    /// @threadsafety not-safe
+    /// @internal
+    /// @since v0.0.3
+    static bool SerializeMaterialForEditor(const Material& material,
+                                           scl::stream&    output);
+
+    /// @brief Serialize a new material using metadata without loading a shader
+    /// @param name Name of the material
+    /// @param shaderName Name of the shader
+    /// @param metadata Material parameters and textures from the shader
+    /// metadata
+    /// @param output Stream receiving the material XML
+    /// @return true if serialization succeeded
+    /// @threadsafety not-safe
+    /// @internal
+    /// @since v0.0.3
+    static bool
+    SerializeNewMaterialForEditor(const std::string&            name,
+                                  const std::string&            shaderName,
+                                  const ShaderMaterialMetadata& metadata,
+                                  scl::stream&                  output);
+#endif
 
     /// @brief Get the default PBR material
     /// @return Material& Reference to the default PBR material

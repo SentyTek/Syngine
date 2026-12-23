@@ -15,6 +15,7 @@
 
 #include <locale>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <cstdint>
 
@@ -317,8 +318,13 @@ Serializer::Prefab Serializer::Prefab::LoadFromFile(const std::string& path) {
         Logger::Error("Prefab XML missing root GameObject element: " + path);
         return prefab;
     }
-    prefab.rootGameObjectData =
-        prefab.Deserialize(rootElem, prefab.rootGameObjectData);
+    try {
+        prefab.rootGameObjectData =
+            prefab.Deserialize(rootElem, prefab.rootGameObjectData);
+    } catch (const std::invalid_argument& e) {
+        Logger::Error("Invalid prefab XML in '" + path + "': " + e.what());
+        return prefab;
+    }
 
     // Now that the prefab is deserialized into a DataNode, we can instantiate
     // it into actual GameObjects and Components
@@ -343,6 +349,11 @@ Serializer::Prefab::Deserialize(const scl::xml::XmlElem* elem,
 
         if (key == "name" || key == "type" || key == "gizmo") {
             outNode[key.cstr()] = value.cstr();
+        } else if (key == "pID") {
+            if (!value)
+                throw std::invalid_argument("Empty persistent object ID");
+            Syngine::UUIDFromString(value.cstr());
+            outNode["pID"] = value.cstr();
         } else if (key == "isActive") {
             outNode["isActive"] = (value == "true");
         } else if (key == "tags") {

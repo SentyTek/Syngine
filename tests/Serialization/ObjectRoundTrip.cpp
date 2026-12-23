@@ -24,7 +24,7 @@ using namespace Catch::Matchers;
 TEST_CASE("Scene XML loads root GameObjects", "[Serializer][Scene]") {
     const auto base       = std::filesystem::temp_directory_path() /
                             ("syngine-scene-" + GenerateUUID().ToString());
-    const auto xmlPath    = base.string() + ".xml";
+    const auto xmlPath    = base.string() + ".scene";
     const auto bundlePath = base.string() + ".spk";
     {
         std::ofstream file(xmlPath);
@@ -185,17 +185,23 @@ TEST_CASE("Saving and loading a GameObject tree from disk", "[Serializer]") {
     child.AddComponent<TransformComponent>()->SetPosition(
         SVec3(1.0f, 2.0f, 3.0f));
     go.AddChild(&child);
+    const auto parentPersistentID = go.GetPersistentID();
+    const auto childPersistentID  = child.GetPersistentID();
 
     // Serialize to file
     Serializer::Prefab prefab(&go);
-    prefab.SaveToFile("syn_serial_test.xml");
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("syngine-prefab-" + GenerateUUID().ToString() + ".xml");
+    REQUIRE(prefab.SaveToFile(path.string()));
     GameObjectRegistry::Clear();
 
     // Load from file
-    Serializer::Prefab loadedPrefab("syn_serial_test.xml");
+    Serializer::Prefab loadedPrefab(path.string());
+    std::filesystem::remove(path);
     auto* loadedGo = new GameObject(loadedPrefab.rootGameObjectData);
 
     REQUIRE(loadedGo->name == "DiskTestObject");
+    REQUIRE(loadedGo->GetPersistentID() == parentPersistentID);
     REQUIRE(loadedGo->tags[0] == "disk_tag");
     REQUIRE(loadedGo->tags[1] == "disk_tag_2");
 
@@ -213,6 +219,7 @@ TEST_CASE("Saving and loading a GameObject tree from disk", "[Serializer]") {
     REQUIRE(loadedGo->GetChildren().size() == 1);
     auto* loadedChild = loadedGo->GetChildren().front();
     REQUIRE(loadedChild->name == "ChildOfDiskTestObject");
+    REQUIRE(loadedChild->GetPersistentID() == childPersistentID);
     auto* loadedChildTransform =
         loadedChild->GetComponent<TransformComponent>();
     REQUIRE(loadedChildTransform != nullptr);

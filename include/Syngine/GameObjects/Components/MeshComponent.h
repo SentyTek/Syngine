@@ -58,8 +58,8 @@ class MeshComponent : public Syngine::IComponent {
 
     /// @brief Constructor for the MeshComponent class
     /// @param owner Pointer to the GameObject that owns this component
-    /// @param bundlePath Path to the shader bundle containing the mesh
-    /// @param modelPath Path to the mesh within the bundle
+    /// @param bundlePath Path to the mesh bundle, or empty for a file on disk
+    /// @param modelPath Path to the mesh within the bundle or on disk
     /// @param loadTextures Whether to load textures for the model
     /// @note This should only be called by GameObject::AddComponent<T>()
     /// @since v0.0.1
@@ -94,8 +94,8 @@ class MeshComponent : public Syngine::IComponent {
     void OnComponentRemoved(GameObject* owner, IComponent* component) override;
 
     /// @brief Initialize the mesh component
-    /// @param bundlePath Path to the shader bundle containing the mesh
-    /// @param modelPath Path to the mesh within the bundle
+    /// @param bundlePath Path to the mesh bundle, or empty for a file on disk
+    /// @param modelPath Path to the mesh within the bundle or on disk
     /// @param loadTextures Whether to load textures for the model
     /// @note This should only be called when the component is added to a
     /// GameObject
@@ -113,8 +113,8 @@ class MeshComponent : public Syngine::IComponent {
     void PostPhysicsUpdate() override;
 
     /// @brief Load a mesh from a file
-    /// @param bundlePath Path to the shader bundle containing the mesh
-    /// @param modelPath Path to the mesh within the bundle
+    /// @param bundlePath Path to the mesh bundle, or empty for a file on disk
+    /// @param modelPath Path to the mesh within the bundle or on disk
     /// @param loadTextures Whether to load textures for the model
     /// @return true on success, false on failure
     /// @threadsafety not-safe
@@ -122,6 +122,15 @@ class MeshComponent : public Syngine::IComponent {
     bool LoadMesh(const std::string& bundlePath,
                   const std::string& modelPath,
                   bool               loadTextures = true);
+
+    /// @brief Load a mesh directly from a file on disk.
+    /// @param modelPath Path to the model file.
+    /// @param loadTextures Whether to load embedded textures.
+    /// @return True if the file was read and loading was scheduled.
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    bool LoadMeshFromFile(const std::string& modelPath,
+                          bool               loadTextures = true);
 
     /// @brief Reload the mesh from the file
     /// @return true on success, false on failure
@@ -203,6 +212,26 @@ class MeshComponent : public Syngine::IComponent {
     MaterialInstance*       GetMaterialInstance(uint8_t submeshIndex);
     const MaterialInstance* GetMaterialInstance(uint8_t submeshIndex) const;
 
+    /// @brief Queue a bundled material override until the mesh is ready.
+    /// @param submeshIndex Submesh receiving the independent instance.
+    /// @param bundle Bundle containing the instance and its master material.
+    /// @param file Instance filename within the bundle.
+    /// @threadsafety not-safe
+    /// @since v0.0.3
+    void QueueMaterialOverride(uint8_t     submeshIndex,
+                               std::string bundle,
+                               std::string file);
+
+#ifdef SYN_IS_EDITOR
+    /// @brief Create a non-owning, independently editable submesh instance.
+    /// @return The instance, or nullptr if the mesh is not ready.
+    /// @threadsafety not-safe
+    /// @internal
+    /// @since v0.0.3
+    MaterialInstance* CreateEditorMaterialInstance(uint8_t submeshIndex);
+    bool              HasEditorMaterialInstance(uint8_t submeshIndex) const;
+#endif
+
     /// @brief Gets the UV scale override for the whole object
     /// @return UV scale override for the whole object. 1.0f by default.
     /// @threadsafety read-only
@@ -247,6 +276,16 @@ class MeshComponent : public Syngine::IComponent {
     }
 
   private:
+    // Texture handles remain owned by modelData.materials.
+    std::vector<std::optional<MaterialInstance>> m_submeshMaterials;
+    struct BundledMaterialOverride {
+        uint8_t     submesh;
+        std::string bundle;
+        std::string file;
+        bool        applied = false;
+    };
+    std::vector<BundledMaterialOverride> m_bundledMaterials;
+    void                                 _ApplyBundledMaterials();
     mutable MeshAABB m_aabb; //* Axis-aligned bounding box of the mesh
     mutable bool     m_aabbDirty =
         true; //* Whether the AABB needs to be recalculated
@@ -254,14 +293,22 @@ class MeshComponent : public Syngine::IComponent {
         0; //* Cached version of the transform when AABB was last calculated
     float m_objectUVScaleOverride =
         1.0f;                 //* UV scale override for the whole object
-    std::string m_bundlePath; //* Path to the shader bundle containing the mesh
-    std::string m_modelPath;  //* Path to the mesh within the bundle
+    std::string m_bundlePath; //* Bundle path; empty for a file on disk
+    std::string m_modelPath;  //* Path to the mesh within the bundle or on disk
     bool        m_loadTextures = true;
 
     bool m_isWaitingForMeshLoad =
         false; //* Whether the component is waiting for the mesh to load
     bool                 m_isReloadingMesh = false;
     JobResult<ModelData> m_meshLoadJob; //* Job result for the mesh load job
+#ifdef SYN_IS_EDITOR
+    struct PreviousMeshSource {
+        std::string bundle;
+        std::string path;
+        bool        loadTextures;
+    };
+    std::optional<PreviousMeshSource> m_previousSource;
+#endif
 
     void                _RecalculateAABB();
     TransformComponent* m_transform = nullptr;

@@ -14,6 +14,9 @@
 #include "bgfx/bgfx.h"
 #include "bgfx/defines.h"
 
+#include <charconv>
+#include <cstddef>
+#include <limits>
 #include <memory>
 #include <miniscl.hpp>
 
@@ -54,6 +57,15 @@ bgfx::TextureHandle _CreateFallbackAlbedoTexture() {
     return texture;
 }
 
+void _SetMaterialAttributes(scl::xml::XmlDocument& doc,
+                            const std::string&     name,
+                            const std::string&     shaderName) {
+    doc.set_tag("Material");
+    doc.add_attr(doc.new_attr("name", name));
+    doc.add_attr(doc.new_attr("Version", SYNINT_MATERIAL_VERSION));
+    doc.add_attr(doc.new_attr("shader", shaderName));
+}
+
 } // namespace
 
 Material& MaterialManager::_DeserializeMaterial(scl::stream& xmlStream) {
@@ -69,7 +81,7 @@ Material& MaterialManager::_DeserializeMaterial(scl::stream& xmlStream) {
         return dummy;
     }
 
-    auto versionAttr = doc.find_attr(SYNINT_MATERIAL_VERSION);
+    auto versionAttr = doc.find_attr("Version");
     if (!versionAttr || versionAttr->data() != SYNINT_MATERIAL_VERSION) {
         Syngine::Logger::LogF(
             Syngine::LogLevel::ERR, true, "Material version mismatch");
@@ -77,102 +89,120 @@ Material& MaterialManager::_DeserializeMaterial(scl::stream& xmlStream) {
         return dummy;
     }
 
-    auto root = doc.find_children("Material").front();
-    if (!root) {
+    if (doc.tag() != "Material") {
         Syngine::Logger::LogF(
             Syngine::LogLevel::ERR, true, "Material XML missing root element");
         static Material dummy("");
         return dummy;
     }
 
-    std::string     matName = root->find_attr("name")
-                                  ? root->find_attr("name")->data().cstr()
-                                  : "unknown material";
-    static Material mat(matName);
-
-    // Deserialize the default material
-    auto texElem = root->find_children("Textures").front();
-    if (texElem) {
-        // TODO: Implement this
+    std::string matName = doc.find_attr("name")
+                              ? doc.find_attr("name")->data().cstr()
+                              : "unknown material";
+    std::string shaderName =
+        doc.find_attr("shader") ? doc.find_attr("shader")->data().cstr() : "";
+    if (!ShaderManager::Get(shaderName) ||
+        !ShaderManager::Get(shaderName)->isValid) {
+        Syngine::Logger::LogF(Syngine::LogLevel::ERR,
+                              true,
+                              "Failed to find shader: %s",
+                              shaderName.c_str());
+        static Material dummy("");
+        return dummy;
     }
 
-    auto paramElem = root->find_children("Parameters").front();
-    if (paramElem) {
-        for (auto* param : paramElem->find_children("Param")) {
-            auto nameAttr = param->find_attr("name");
-            auto typeAttr = param->find_attr("type");
-            auto numAttr  = param->find_attr("num");
-            auto value    = param->find_attr("value");
-
-            if (!nameAttr || !typeAttr || !numAttr) {
-                Syngine::Logger::LogF(Syngine::LogLevel::ERR,
-                                      true,
-                                      "Default material parameter missing "
-                                      "required attributes in %s",
-                                      matName.c_str());
-                continue;
-            }
-
-            std::string uniformName = nameAttr->data().cstr();
-            std::string paramType   = typeAttr->data().cstr();
-            uint16_t    paramNum =
-                static_cast<uint16_t>(std::stoi(numAttr->data().cstr()));
-
-            if (value) {
-                if (paramType == "vec4") {
-                    scl::string        valueStr = value->data();
-                    std::vector<float> components =
-                        Serializer::SplitFloat(valueStr);
-
-                    if (components.size() == 4) {
-                        mat._SetDefault(uniformName,
-                                        components.data(),
-                                        sizeof(float) * components.size());
-                    } else {
-                        Syngine::Logger::LogF(Syngine::LogLevel::ERR,
-                                              true,
-                                              "Default material parameter '%s' "
-                                              "has invalid vec4 value in %s",
-                                              uniformName.c_str(),
-                                              matName.c_str());
+    // Load params first, apply later
+    std::vector<MaterialParameter> parameters;
+    auto                           paramElems = doc.find_children("Parameters");
+    if (!paramElems.empty()) {
+        auto* paramElem = paramElems.front();
+        for (auto param : paramElem->find_children("Parameter")) {
+            if (param) {
+                auto nameAttr  = param->find_attr("name");
+                auto valueAttr = param->find_attr("value");
+                if (nameAttr && valueAttr) {
+                    // Stored as hex string in the XML
+                    std::array<std::byte, 64> valueArray;
+                    const std::string valueStr = valueAttr->data().cstr();
+                    if (valueStr.size() != valueArray.size() * 2) {
+                        Syngine::Logger::LogF(
+                            Syngine::LogLevel::ERR,
+                            true,
+                            "Invalid hex value for material parameter '%s'",
+                            nameAttr->data().cstr());
+                        static Material dummy("");
+                        return dummy;
                     }
-                } else {
-                    float fvalue = std::stof(value->data().cstr());
-                    mat._SetDefault(uniformName, &fvalue, sizeof(fvalue));
-                }
-            } else {
-                // For vec4s, parse its child components as individual
-                // components
-                if (paramType == "vec4") {
-                    Math::Vector4 vec4Value(0.0f, 0.0f, 0.0f, 0.0f);
-                    for (auto* compElem : param->find_children("Component")) {
-                        auto compNameAttr  = compElem->find_attr("name");
-                        auto compValueAttr = compElem->find_attr("value");
-                        if (compNameAttr && compValueAttr) {
-                            scl::string compName = compNameAttr->data();
-                            float       compValue =
-                                std::stof(compValueAttr->data().cstr());
-                            if (compName == "x")
-                                vec4Value.setX(compValue);
-                            else if (compName == "y")
-                                vec4Value.setY(compValue);
-                            else if (compName == "z")
-                                vec4Value.setZ(compValue);
-                            else if (compName == "w")
-                                vec4Value.setW(compValue);
+                    for (size_t i = 0; i < valueArray.size(); ++i) {
+                        const char*  begin = valueStr.data() + i * 2;
+                        unsigned int byte  = 0;
+                        const auto   result =
+                            std::from_chars(begin, begin + 2, byte, 16);
+                        if (result.ec != std::errc{} ||
+                            result.ptr != begin + 2) {
+                            Syngine::Logger::LogF(
+                                Syngine::LogLevel::ERR,
+                                true,
+                                "Invalid hex value for material parameter '%s'",
+                                nameAttr->data().cstr());
+                            static Material dummy("");
+                            return dummy;
                         }
+                        valueArray[i] = static_cast<std::byte>(byte);
                     }
 
-                    mat._SetDefault(
-                        uniformName, vec4Value.data(), sizeof(Math::Vector4));
-                } else {
-                    Syngine::Logger::LogF(Syngine::LogLevel::ERR,
-                                          true,
-                                          "Default material parameter '%s' has "
-                                          "unsupported type '%s' in %s",
-                                          uniformName.c_str(),
-                                          paramType.c_str(),
-                                          matName.c_str());
+                    parameters.push_back(
+                        { nameAttr->data().cstr(), valueArray });
+                }
+            }
+        }
+    }
+
+    // Apply parameters after loading them
+    Material& mat = CreateMaterial(matName, ShaderManager::Get(shaderName));
+    for (const auto& param : parameters) {
+        auto it = std::find_if(
+            mat.m_parameters.begin(),
+            mat.m_parameters.end(),
+            [&](const MaterialParameter& p) { return p.name == param.name; });
+        if (it != mat.m_parameters.end()) {
+            *it = param;
+        } else {
+            mat.m_parameters.push_back(param);
+        }
+    }
+
+    auto texElems = doc.find_children("Textures");
+    if (!texElems.empty()) {
+        auto* texElem = texElems.front();
+        for (auto tex : texElem->find_children("Texture")) {
+            if (tex) {
+                auto nameAttr         = tex->find_attr("name");
+                auto samplerFlagsAttr = tex->find_attr("samplerFlags");
+                auto stageAttr        = tex->find_attr("stage");
+                if (nameAttr && samplerFlagsAttr && stageAttr) {
+                    const std::string flagsText =
+                        samplerFlagsAttr->data().cstr();
+                    const std::string stageText   = stageAttr->data().cstr();
+                    uint32_t          flags       = std::stoi(flagsText);
+                    unsigned int      stage       = std::stoul(stageText);
+                    const std::string textureName = nameAttr->data().cstr();
+                    auto              existing =
+                        std::find_if(mat.m_textures.begin(),
+                                     mat.m_textures.end(),
+                                     [&](const TextureParameter& texture) {
+                                         return texture.name == textureName;
+                                     });
+                    if (existing != mat.m_textures.end()) {
+                        existing->samplerFlags = flags;
+                        existing->stage        = static_cast<uint8_t>(stage);
+                    } else {
+                        mat.m_textures.push_back(
+                            { textureName,
+                              BGFX_INVALID_HANDLE,
+                              flags,
+                              static_cast<uint8_t>(stage) });
+                    }
                 }
             }
         }
@@ -193,8 +223,9 @@ MaterialManager::GetMaterialFromBundle(const std::string& bundlePath,
 Material& MaterialManager::GetMaterialFromFile(const std::string& filePath) {
     std::string filePathStr(_ResolveOSPath(filePath));
 
-    SDL_IOStream* rw = SDL_IOFromFile(filePathStr.c_str(), "rb");
-    if (!rw) {
+    scl::stream xmlStream;
+    xmlStream.open(scl::path(filePathStr), scl::OpenMode::READ);
+    if (!xmlStream.is_open()) {
         Syngine::Logger::LogF(Syngine::LogLevel::ERR,
                               true,
                               "Failed to open material file %s",
@@ -203,20 +234,81 @@ Material& MaterialManager::GetMaterialFromFile(const std::string& filePath) {
         return dummy;
     }
 
-    // Not the biggest fan of loading into a vector and then copying into a
-    // stream, but I'm not sure if scl::stream has a way to read directly from
-    // an SDL_IOStream. If it does, we can change this later.
-    Sint64               size = SDL_GetIOSize(rw);
-    std::vector<uint8_t> data(size);
-    SDL_ReadIO(rw, data.data(), size);
-    SDL_CloseIO(rw);
-
-    scl::stream xmlStream;
-    xmlStream.write(data.data(), static_cast<size_t>(size));
-    xmlStream.seek(scl::StreamPos::start, 0);
-
     return _DeserializeMaterial(xmlStream);
 }
+
+void MaterialManager::SaveMaterialToFile(const Material&    material,
+                                         const std::string& filePath) {
+
+    scl::xml::XmlDocument xml;
+    material._Serialize(xml);
+
+    scl::stream file;
+    file.open(scl::path(filePath), scl::OpenMode::RWTRUNC);
+    if (xml.print(file).code != scl::xml::OK) {
+        Syngine::Logger::LogF(Syngine::LogLevel::ERR,
+                              true,
+                              "Failed to save material to file %s",
+                              filePath.c_str());
+    }
+    file.close();
+}
+
+bool MaterialManager::SerializeNewMaterial(const std::string& name,
+                                           const std::string& shaderName,
+                                           scl::stream&       output) {
+    const auto* shader = ShaderManager::GetIfReady(shaderName);
+    if (!shader) {
+        Logger::Error(
+            "Cannot create material: shader is not loaded or ready: " +
+            shaderName);
+        return false;
+    }
+    Material              material(name, *shader);
+    scl::xml::XmlDocument xml;
+    material._Serialize(xml);
+    if (xml.print(output).code != scl::xml::OK) {
+        Logger::Error("Failed to serialize new material: " + name);
+        return false;
+    }
+    return true;
+}
+
+#ifdef SYN_IS_EDITOR
+bool MaterialManager::SerializeMaterialForEditor(const Material& material,
+                                                 scl::stream&    output) {
+    if (!material.m_parametersInitialized || !material.shader ||
+        !material.shader->isValid) {
+        Logger::Error("Cannot serialize an uninitialized material: " +
+                      material.name);
+        return false;
+    }
+    scl::xml::XmlDocument xml;
+    material._Serialize(xml);
+    if (xml.print(output).code != scl::xml::OK) {
+        Logger::Error("Failed to serialize material: " + material.name);
+        return false;
+    }
+    output.seek(scl::StreamPos::start, 0);
+    return true;
+}
+
+bool MaterialManager::SerializeNewMaterialForEditor(
+    const std::string&            name,
+    const std::string&            shaderName,
+    const ShaderMaterialMetadata& metadata,
+    scl::stream&                  output) {
+    Material material(name);
+    material._InitMaterialParameters(metadata.parameters, metadata.textures);
+    scl::xml::XmlDocument xml;
+    material._Serialize(xml, shaderName);
+    if (xml.print(output).code != scl::xml::OK) {
+        Logger::Error("Failed to serialize new material: " + name);
+        return false;
+    }
+    return true;
+}
+#endif
 
 Material& MaterialManager::GetDefaultMaterialPBR() {
     const std::string name     = "default_pbr";
@@ -274,6 +366,47 @@ void MaterialManager::DestroyAllMaterials() {
         }
     }
     m_materials.clear();
+}
+
+void Material::_Serialize(scl::xml::XmlDocument& doc) const {
+    _Serialize(doc, shader ? shader->shaderName : "default_pbr");
+}
+
+void Material::_Serialize(scl::xml::XmlDocument& doc,
+                          const std::string&     shaderName) const {
+    _SetMaterialAttributes(doc, name, shaderName);
+
+    if (!this->m_parameters.empty()) {
+        scl::xml::XmlElem* paramsElem = doc.new_elem("Parameters");
+        doc.add_child(paramsElem);
+        for (const auto& param : m_parameters) {
+            scl::xml::XmlElem* paramElem = doc.new_elem("Parameter");
+            paramElem->add_attr(doc.new_attr("name", param.name));
+            // gotta convert the std byte array into hex
+            std::ostringstream oss;
+            for (auto byte : param.storage) {
+                oss << std::hex << std::setw(2) << std::setfill('0')
+                    << static_cast<int>(byte);
+            }
+            paramElem->add_attr(doc.new_attr("value", oss.str()));
+            paramsElem->add_child(paramElem);
+        }
+    }
+
+    // textures will be properly serialized Someday:tm:
+    if (!m_textures.empty()) {
+        scl::xml::XmlElem* texturesElem = doc.new_elem("Textures");
+        doc.add_child(texturesElem);
+        for (const auto& texture : m_textures) {
+            scl::xml::XmlElem* textureElem = doc.new_elem("Texture");
+            textureElem->add_attr(doc.new_attr("name", texture.name));
+            textureElem->add_attr(doc.new_attr(
+                "samplerFlags", std::to_string(texture.samplerFlags)));
+            textureElem->add_attr(
+                doc.new_attr("stage", std::to_string(texture.stage)));
+            texturesElem->add_child(textureElem);
+        }
+    }
 }
 
 } // namespace Syngine

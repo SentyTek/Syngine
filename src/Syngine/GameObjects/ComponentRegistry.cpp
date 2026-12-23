@@ -12,6 +12,13 @@
 
 namespace Syngine {
 
+void RegisterDirectionalLightComponent();
+
+static void EnsureBuiltinsRegistered() {
+    static std::once_flag once;
+    std::call_once(once, []() { RegisterDirectionalLightComponent(); });
+}
+
 std::unordered_map<Syngine::ComponentTypeID, ComponentRegistry::Entry>&
 ComponentRegistry::m_registry() {
     static std::unordered_map<Syngine::ComponentTypeID, Entry>
@@ -38,6 +45,7 @@ void ComponentRegistry::Register(Syngine::ComponentTypeID type,
 Serializer::DataNode
 ComponentRegistry::ParseXml(Syngine::ComponentTypeID type,
                             const scl::xml::XmlElem* elem) {
+    EnsureBuiltinsRegistered();
     auto it = m_registry().find(type);
     if (it == m_registry().end()) {
         Logger::Error("ComponentRegistry: No parser for component type " +
@@ -51,6 +59,7 @@ std::unique_ptr<IComponent>
 ComponentRegistry::Instantiate(Syngine::ComponentTypeID    type,
                                GameObject*                 owner,
                                const Serializer::DataNode& data) {
+    EnsureBuiltinsRegistered();
     auto it = m_registry().find(type);
     if (it == m_registry().end()) {
         Logger::Error("ComponentRegistry: No factory for component type " +
@@ -65,10 +74,12 @@ ComponentRegistry::Instantiate(Syngine::ComponentTypeID    type,
 }
 
 bool ComponentRegistry::IsRegistered(Syngine::ComponentTypeID type) {
+    EnsureBuiltinsRegistered();
     return m_registry().contains(type);
 }
 
 void ComponentRegistry::_RegisterAllLuaBindings(sol::state& lua) {
+    EnsureBuiltinsRegistered();
     for (const auto& [type, entry] : m_registry()) {
         if (entry.registerLua) {
             entry.registerLua(lua);

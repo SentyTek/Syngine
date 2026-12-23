@@ -7,6 +7,7 @@
 // ╰──────────────────────────────────────╯
 
 #include "SDL3/SDL_log.h"
+#include "Syngine/Core/Logger.h"
 #ifdef _WIN32
 #define NOMINMAX
 #include <ShlObj.h>
@@ -117,6 +118,30 @@ bool _FileExists(const char* path) {
     std::string fullPath = Syngine::_ResolveOSPath(path);
     auto        p        = scl::path(fullPath);
     return p.exists();
+}
+
+scl::stream _OpenFile(std::string path, scl::OpenMode mode, bool binary) {
+    scl::stream file;
+    if (!file.open(path.c_str(), mode, binary)) {
+        Syngine::Logger::Error("Failed to open file: " + path);
+        return file;
+    }
+    file.seek(scl::StreamPos::start, 0);
+
+    return file;
+}
+
+bool _ReadFileToMemory(const std::string& path, scl::stream& output) {
+    auto file = _OpenFile(path, scl::OpenMode::READ, true);
+    if (!file.is_open()) return false;
+    const auto length = file.seek(scl::StreamPos::end, 0);
+    if (length <= 0 || file.seek(scl::StreamPos::start, 0) != 0 ||
+        !output.write(file, static_cast<size_t>(length)) ||
+        output.tell() != length) {
+        Syngine::Logger::Error("Failed to read file: " + path);
+        return false;
+    }
+    return true;
 }
 
 } // namespace Syngine

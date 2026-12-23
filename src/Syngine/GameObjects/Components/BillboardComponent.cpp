@@ -31,7 +31,7 @@ BillboardComponent::BillboardComponent(GameObject*   owner,
     this->m_mode        = mode;
     this->m_texturePath = std::move(texturePath);
     this->m_bundlePath  = "imgs/imgs.spk";
-    this->Init("imgs/imgs.spk", texturePath);
+    this->Init(m_bundlePath, m_texturePath);
 }
 
 BillboardComponent::BillboardComponent(GameObject*   owner,
@@ -53,8 +53,9 @@ BillboardComponent::BillboardComponent(GameObject*   owner,
 }
 
 BillboardComponent::BillboardComponent(const BillboardComponent& other,
-                                       GameObject* owner)
-    : m_material(other.m_material), Syngine::IComponent(owner, other.m_isEnabled) {
+                                       GameObject*               owner)
+    : m_material(other.m_material),
+      Syngine::IComponent(owner, other.m_isEnabled) {
     this->size          = other.size;
     this->m_mode        = other.m_mode;
     this->m_texturePath = other.m_texturePath;
@@ -97,12 +98,12 @@ Syngine::ComponentTypeID BillboardComponent::GetComponentType() {
 
 Serializer::DataNode BillboardComponent::Serialize() const {
     Serializer::DataNode billboardNode;
-    billboardNode / "type"        = static_cast<int>(SYN_COMPONENT_BILLBOARD);
-    billboardNode / "size"        = size;
-    billboardNode / "mode"        = static_cast<int>(m_mode);
-    billboardNode / "texturePath" = m_texturePath;
-    billboardNode / "bundlePath"  = m_bundlePath;
-    billboardNode / "rotation"    = m_rot;
+    billboardNode / "type" = static_cast<int>(SYN_COMPONENT_BILLBOARD);
+    billboardNode / "size" = size;
+    billboardNode / "mode" = static_cast<int>(m_mode);
+    if (!m_texturePath.empty()) billboardNode / "texturePath" = m_texturePath;
+    if (!m_bundlePath.empty()) billboardNode / "bundlePath" = m_bundlePath;
+    billboardNode / "rotation"        = m_rot;
     billboardNode / "receiveShadows"  = receiveShadows;
     billboardNode / "receiveSunLight" = receiveSunLight;
     // Note: We don't serialize the texture handle itself, as it's not
@@ -118,20 +119,7 @@ bool BillboardComponent::Deserialize(const Serializer::DataNode& data) {
     const std::string bundle =
         data.Has("bundlePath") ? data["bundlePath"].As<std::string>() : "";
     if (texture != m_texturePath || bundle != m_bundlePath) {
-        bgfx::TextureHandle newTexture = BGFX_INVALID_HANDLE;
-        if (!texture.empty()) {
-            newTexture = Syngine::LoadTextureFromBundle(
-                Syngine::Internal::ResolvePath(bundle.c_str()), texture);
-            if (!bgfx::isValid(newTexture)) {
-                Logger::Error("Failed to load billboard texture: " + texture);
-                return false;
-            }
-        }
-        if (bgfx::isValid(m_texture)) bgfx::destroy(m_texture);
-        m_texture     = newTexture;
-        m_texturePath = texture;
-        m_bundlePath  = bundle;
-        m_material.SetTexture("s_albedo", m_texture, 0, 0);
+        if (!_SetTexture(bundle, texture)) return false;
     }
     if (data.Has("size")) size = data["size"].As<float>();
     if (data.Has("mode")) {
@@ -149,21 +137,37 @@ bool BillboardComponent::Deserialize(const Serializer::DataNode& data) {
 
 void BillboardComponent::Init(const std::string& bundlePath,
                               const std::string& texturePath) {
-    // Load the texture for the billboard
-    std::string resolvedBundlePath =
-        Syngine::Internal::ResolvePath(bundlePath.c_str());
+    if (!texturePath.empty()) _SetTexture(bundlePath, texturePath);
+}
 
-    this->m_texture =
-        Syngine::LoadTextureFromBundle(resolvedBundlePath, texturePath);
-
-    if (!bgfx::isValid(this->m_texture)) {
-        Syngine::Logger::LogF(Syngine::LogLevel::ERR,
-                              true,
-                              "Failed to load billboard texture from %s",
-                              texturePath.c_str());
-    } else {
-        this->m_material.SetTexture("s_albedo", this->m_texture, 0, 0);
+bool BillboardComponent::SetTextureFromFile(const std::string& texturePath) {
+    if (texturePath.empty()) {
+        Logger::Error("Cannot load an empty billboard texture path.");
+        return false;
     }
+    return _SetTexture("", texturePath);
+}
+
+bool BillboardComponent::_SetTexture(const std::string& bundlePath,
+                                     const std::string& texturePath) {
+    bgfx::TextureHandle texture = BGFX_INVALID_HANDLE;
+    if (!texturePath.empty()) {
+        texture =
+            bundlePath.empty()
+                ? LoadTextureFromFile(texturePath.c_str())
+                : LoadTextureFromBundle(
+                      Internal::ResolvePath(bundlePath.c_str()), texturePath);
+        if (!bgfx::isValid(texture)) {
+            Logger::Error("Failed to load billboard texture: " + texturePath);
+            return false;
+        }
+    }
+    if (bgfx::isValid(m_texture)) bgfx::destroy(m_texture);
+    m_texture     = texture;
+    m_texturePath = texturePath;
+    m_bundlePath  = bundlePath;
+    m_material.SetTexture("s_albedo", m_texture, 0, 0);
+    return true;
 }
 
 static Syngine::ComponentRegistrar s_billboardRegistrar(

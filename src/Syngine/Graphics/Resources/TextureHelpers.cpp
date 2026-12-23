@@ -9,14 +9,17 @@
 #include <Syngine/Graphics/Resources/TextureHelpers.h>
 #include <Syngine/Core/Logger.h>
 #include <Syngine/Utils/Serializer.h>
+#include <Syngine/Utils/FsUtils.h>
 #include <Syngine/Core/Core.h>
 
 #include "bgfx/bgfx.h"
-#include <SDL3/SDL.h>
 
 #include <cstdint>
+#include <cstring>
 #include <vector>
 #include <algorithm>
+#include <limits>
+#include <memory>
 
 #ifndef STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_IMPLEMENTATION
@@ -72,9 +75,9 @@ static void _BoxDownsample2x2(const uint8_t*        src,
 
 } // namespace
 
-bgfx::TextureHandle Syngine::LoadTextureFromMemory(const uint8_t* data,
-                                                   size_t         size,
-                                                   const char*    name) {
+bgfx::TextureHandle Syngine::LoadTextureFromMemory(const void* data,
+                                                   size_t      size,
+                                                   const char* name) {
     DecodedTextureData decoded;
     if (!DecodeTextureFromMemory(data, size, decoded)) {
         Syngine::Logger::LogF(
@@ -106,12 +109,16 @@ bgfx::TextureHandle Syngine::LoadTextureFromMemory(const uint8_t* data,
     return tex;
 }
 
-bool Syngine::DecodeTextureFromMemory(const uint8_t*      data,
+bool Syngine::DecodeTextureFromMemory(const void*         data,
                                       size_t              size,
                                       DecodedTextureData& out) {
     int      w, h, channels;
-    stbi_uc* pixels = stbi_load_from_memory(
-        data, static_cast<int>(size), &w, &h, &channels, 4);
+    stbi_uc* pixels = stbi_load_from_memory(static_cast<const uint8_t*>(data),
+                                            static_cast<int>(size),
+                                            &w,
+                                            &h,
+                                            &channels,
+                                            4);
     if (!pixels) {
         return false;
     }
@@ -164,20 +171,9 @@ bool Syngine::DecodeTextureFromMemory(const uint8_t*      data,
 }
 
 bgfx::TextureHandle Syngine::LoadTextureFromFile(const char* path) {
-    SDL_IOStream* rw = SDL_IOFromFile(path, "rb");
-    if (!rw) {
-        Syngine::Logger::LogF(
-            Syngine::LogLevel::ERR, true, "Failed to open file %s", path);
-        return BGFX_INVALID_HANDLE;
-    }
-
-    Sint64               size = SDL_GetIOSize(rw);
-    std::vector<uint8_t> data(size);
-    SDL_ReadIO(rw, data.data(), size);
-    SDL_CloseIO(rw);
-
-    return Syngine::LoadTextureFromMemory(
-        data.data(), static_cast<size_t>(size), path);
+    scl::stream data;
+    if (!_ReadFileToMemory(path, data)) return BGFX_INVALID_HANDLE;
+    return Syngine::LoadTextureFromMemory(data.data(), data.size(), path);
 }
 
 bgfx::TextureHandle

@@ -6,18 +6,23 @@
 // │ Licensed under the MIT License       │
 // ╰──────────────────────────────────────╯
 
+#include "FsUtils.h"
 #include "Syngine/Core/Logger.h"
 #include "Syngine/Scene/GameObjectRegistry.h"
 #include <Syngine/Utils/Serializer.h>
 #include <Syngine/Utils/UUID.h>
 #include <Syngine/Core/Core.h>
 #include <Syngine/Utils/FsUtils.h>
+
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
 
 #include <string_view>
 #include <filesystem>
 #include <memory>
+#include <charconv>
+#include <functional>
+#include <set>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -31,7 +36,7 @@ namespace {
 using Node = Serializer::DataNode;
 
 std::string _PathText(const std::filesystem::path& path) {
-    const auto text = path.u8string();
+    const auto text = path.string();
     return std::string(text.begin(), text.end());
 }
 
@@ -90,6 +95,91 @@ Node _ReadScene(const scl::xml::XmlDocument& elem) {
             node["gameObjects"] = gameObjects;
         }
 
+        // Validates and applies material overrides to game objects' submeshes
+        // based on XML attributes.
+        const auto sections = elem.find_children("objectOverrides");
+        std::set<std::pair<std::string, unsigned int>> seen;
+        if (!sections.empty()) {
+            for (const auto* entry : sections.front()->children()) {
+                const auto* bundle = entry->find_attribute("bundle");
+                if (!bundle) continue; // Editor-only override.
+
+                const auto* object  = entry->find_attribute("object");
+                const auto* file    = entry->find_attribute("file");
+                const auto* submesh = entry->find_attribute("submesh");
+                if (entry->tag() != "override" || !bundle->data() || !object ||
+                    !object->data() || !file || !file->data() || !submesh ||
+                    !submesh->data())
+                    throw std::runtime_error(
+                        "Invalid bundled material override");
+
+                const std::string objectId  = object->data().cstr();
+                const std::string indexText = submesh->data().cstr();
+                unsigned int      index     = 0;
+                const auto        parsed =
+                    std::from_chars(indexText.data(),
+                                    indexText.data() + indexText.size(),
+                                    index);
+                if (parsed.ec != std::errc{} ||
+                    parsed.ptr != indexText.data() + indexText.size() ||
+                    index >= UINT8_MAX || !seen.emplace(objectId, index).second)
+                    throw std::runtime_error(
+                        "Invalid material override submesh");
+
+                std::function<bool(Node&)> attach = [&](Node& gameObject) {
+                    if (gameObject.Has("pID") &&
+                        gameObject["pID"].As<std::string>() == objectId) {
+                        const std::string mesh =
+                            std::to_string(SYN_COMPONENT_MESH);
+                        if (!gameObject.Has("components") ||
+                            !gameObject["components"].Has(mesh)) {
+                            throw std::runtime_error(
+                                "Material override object has no mesh");
+                        }
+
+                        auto& component = gameObject["components"][mesh];
+                        Node  overrideNode;
+                        overrideNode["bundle"]  = bundle->data().cstr();
+                        overrideNode["file"]    = file->data().cstr();
+                        overrideNode["submesh"] = static_cast<int>(index);
+                        if (!component.Has("materialOverrides")) {
+                            component["materialOverrides"].Set(
+                                Node::NodeArray{});
+                        }
+                        component["materialOverrides"].Append(overrideNode);
+                        return true;
+                    }
+
+                    if (gameObject.Has("children") &&
+                        gameObject["children"].IsArray()) {
+                        auto children =
+                            gameObject["children"].As<Node::NodeArray>();
+                        for (auto& child : children) {
+                            if (attach(child)) {
+                                gameObject["children"] = children;
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                };
+
+                auto objects = node["gameObjects"].As<Node::NodeArray>();
+                bool found   = false;
+                for (auto& gameObject : objects) {
+                    if (attach(gameObject)) {
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found)
+                    throw std::runtime_error(
+                        "Material override references an unknown object");
+                node["gameObjects"] = objects;
+            }
+        }
+
         // TODO: Implement reading sceneSettings
 
         return node;
@@ -141,6 +231,30 @@ void Serializer::Scene::Deserialize(const DataNode& node) {
 
 bool Serializer::Scene::SaveToFile(const std::string&   path,
                                    const SceneInstance& sceneInstance) {
+#ifdef SYN_IS_EDITOR
+    return _SaveToFile(path, sceneInstance, {});
+#else
+    return _SaveToFile(path, sceneInstance);
+#endif
+}
+
+#ifdef SYN_IS_EDITOR
+bool Serializer::Scene::SaveToFileForEditor(
+    const std::string&                                 path,
+    const SceneInstance&                               sceneInstance,
+    const std::function<void(scl::xml::XmlDocument&)>& addMetadata) {
+    return _SaveToFile(path, sceneInstance, addMetadata);
+}
+#endif
+
+bool Serializer::Scene::_SaveToFile(
+    const std::string&   path,
+    const SceneInstance& sceneInstance
+#ifdef SYN_IS_EDITOR
+    ,
+    const std::function<void(scl::xml::XmlDocument&)>& addMetadata
+#endif
+) {
     try {
         const Scene scene = _FromSceneInstance(sceneInstance);
 
@@ -159,10 +273,6 @@ bool Serializer::Scene::SaveToFile(const std::string&   path,
         std::string programName = Core::Get()
                                       ? Core::Get()->m_context->config.gameName
                                       : "UnknownGame";
-        std::string adp         = _PathText(_GetAppDataPath(programName) /
-                                            std::filesystem::path(path));
-        const std::string tempPath =
-            adp + "." + GenerateUUID().ToString() + ".tmp";
         scl::xml::XmlDocument doc;
 
         // Base of the file is Scene root with attributes for version and name.
@@ -174,27 +284,39 @@ bool Serializer::Scene::SaveToFile(const std::string&   path,
         doc.add_attr(n);
 
         _WriteScene(doc, scene.Serialize());
+#ifdef SYN_IS_EDITOR
+        if (addMetadata) {
+            addMetadata(doc);
+            scl::stream output;
+            if (doc.print(output).code != scl::xml::OK) {
+                Logger::Error("Failed to serialize scene: " + path);
+                return false;
+            }
+            scl::stream file;
+            file.open(path.c_str(), scl::OpenMode::WRITE);
+            file.write(output.data(), output.tell());
+            file.flush();
+            file.close();
+            return true;
+        }
+#endif
 
-        scl::stream output;
-        const auto  result = doc.print(output);
+        scl::stream file;
+        file.open(path.c_str(), scl::OpenMode::WRITE);
+        const auto result = doc.print(file);
         if (result.code != scl::xml::OK) {
-            Logger::Error("Failed to serialize scene: " + adp);
+            Logger::Error("Failed to serialize scene: " + path);
+            file.close();
             return false;
         }
-        if (!SDL_SaveFile(tempPath.c_str(),
-                          output.data(),
-                          static_cast<size_t>(output.tell())) ||
-            !SDL_RenamePath(tempPath.c_str(), adp.c_str())) {
-            const std::string error = SDL_GetError();
-            SDL_RemovePath(tempPath.c_str());
-            Logger::Error("Failed to write scene: " + adp + ": " + error);
-            return false;
-        }
+        file.flush();
+        file.close();
+
         Logger::LogF(LogLevel::INFO,
                      true,
                      "Saved scene \"%s\" to %s",
                      scene.name.c_str(),
-                     adp.c_str());
+                     path.c_str());
 
     } catch (const std::exception& e) {
         Logger::Error("Failed to save scene '" + path + "': " + e.what());
@@ -208,19 +330,10 @@ Serializer::Scene Serializer::Scene::LoadFromFile(const std::string& path,
     try {
         scl::string sceneData;
         if (bundle.empty()) {
-            const auto appdataPath = _PathText(
-                _GetAppDataPath(Core::Get()->m_context->config.gameName) /
-                std::filesystem::path(path));
-            size_t                                     size = 0;
-            std::unique_ptr<void, decltype(&SDL_free)> contents(
-                SDL_LoadFile(appdataPath.c_str(), &size), SDL_free);
-            if (!contents) {
-                Logger::Error("Failed to read scene '" + path +
-                              "': " + SDL_GetError());
-                return {};
-            }
-            sceneData =
-                scl::string(static_cast<const char*>(contents.get())).copy();
+            scl::stream contents =
+                Syngine::_OpenFile(path, scl::OpenMode::READ);
+            contents >> sceneData;
+            contents.close();
         } else {
             auto stream = Serializer::_ReadFromBundle(bundle, path);
             stream >> sceneData;
@@ -241,7 +354,9 @@ Serializer::Scene Serializer::Scene::LoadFromFile(const std::string& path,
         }
 
         const auto children = document.children();
-        if (children.size() != 3) {
+        if (children.size() != 3 &&
+            !(children.size() == 4 &&
+              document.find_children("objectOverrides").size() == 1)) {
             Logger::Error("Scene XML does not have expected values");
             return {};
         }
