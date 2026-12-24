@@ -635,7 +635,7 @@ class MaterialManager {
 #ifdef SYN_IS_EDITOR
     /// @brief Serialize an initialized master material for editor use.
     /// @param material Master material to serialize.
-    /// @param output Stream receiving the material XML.
+    /// @param output Stream receiving the material XML, positioned after it.
     /// @return True on success.
     /// @threadsafety not-safe
     /// @internal

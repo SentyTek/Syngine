@@ -289,7 +289,6 @@ bool MaterialManager::SerializeMaterialForEditor(const Material& material,
         Logger::Error("Failed to serialize material: " + material.name);
         return false;
     }
-    output.seek(scl::StreamPos::start, 0);
     return true;
 }
 

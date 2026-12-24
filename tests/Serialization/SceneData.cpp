@@ -121,6 +121,11 @@ TEST_CASE("New materials include shader defaults and round trip",
     REQUIRE(endTag != std::string::npos);
     REQUIRE(editorXml.find_first_not_of(" \t\r\n", endTag + 11) ==
             std::string::npos);
+    scl::xml::XmlDocument editorDocument;
+    REQUIRE(editorDocument.load_string(editorXml));
+    REQUIRE(editorDocument.tag() == "Material");
+    REQUIRE(editorDocument.find_attr("name")->data() == name);
+    REQUIRE(editorDocument.find_children("Parameters").size() == 1);
 #endif
 
     MaterialManager::SaveMaterialToFile(loaded, path.string());
