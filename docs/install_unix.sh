@@ -63,7 +63,7 @@ if(MSVC)
     # Use static runtime on MSVC. Several libraries we use require this.
     # Also set CMAKE_MSVC_RUNTIME_LIBRARY. Sub-projects might still query this variable.
     set(CMAKE_MSVC_RUNTIME_LIBRARY
-        "MultiThreaded\$\<\$<CONFIG:Debug\>:Debug\>")
+        "MultiThreaded\$\<\$\<CONFIG:Debug\>:Debug\>")
 endif()
 
 # set the output directory for built objects.
