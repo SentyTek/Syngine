@@ -1,17 +1,13 @@
 #!/bin/sh
 # Creates an Xcode asset catalog.
 
+# Get name of grandparent folder
+trimmed_name=$(basename -- "$(cd -- ../.. && pwd)")
+
+cp -r ./template.icon ../../system/assets/$trimmed_name.icon
 cd ../../system/assets
 mkdir -p Assets.xcassets
 cd Assets.xcassets
-
-# Read folder names and check if they end with .icon
-for folder in ../*/; do
-    folder_name=$(basename "$folder")
-    if [[ "${folder_name: -5}" == ".icon" ]]; then
-        trimmed_name="${folder_name%.icon}"
-    fi
-done
 
 mkdir -p AccentColor.colorset
 mkdir -p $trimmed_name.appiconset
