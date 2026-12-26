@@ -27,6 +27,7 @@ mkdir -p assets/meshes
 mkdir -p assets/shaders
 mkdir -p assets/shaders/varying
 mkdir -p system
+mkdir -p system/assets
 mkdir -p build
 
 cp engine/docs/template.png system/assets/icon.png
@@ -141,7 +142,6 @@ echo '<?xml version="1.0" encoding="UTF-8"?>
 </dict>
 </plist>
 ' > Info.plist.in
-mkdir -p assets
 cd ../
 touch .gitignore
 echo "build/
