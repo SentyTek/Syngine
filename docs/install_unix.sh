@@ -29,6 +29,8 @@ mkdir -p assets/shaders/varying
 mkdir -p system
 mkdir -p build
 
+cp engine/docs/template.png system/assets/icon.png
+
 touch CMakeLists.txt
 echo "# root/CMakeLists.txt
 cmake_minimum_required(VERSION 3.31)

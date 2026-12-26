@@ -24,6 +24,8 @@ if not exist assets\shaders\varying mkdir assets\shaders\varying
 if not exist system mkdir system
 if not exist build mkdir build
 
+copy engine\docs\template.ico system\assets\icon.ico
+
 (
 echo # root/CMakeLists.txt
 echo cmake_minimum_required^(VERSION 3.31^)
